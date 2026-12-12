@@ -16,21 +16,13 @@ hold 30
 say: Click the key where the cube's sideways curve reaches the wall, on frame 100.
 click $GE_TX_KEY
 hold 25
-say: Tangents decide how a curve leaves and enters a key. Press T to step through them: auto, spline, linear, flat and step. Step is Blender's Constant, linear is Linear, and auto and spline are Blender's Bezier.
+say: Tangents decide how a curve leaves and enters a key. The buttons along the top of the editor set them: auto, spline, linear, flat and step. Step is Blender's Constant, linear is Linear, and auto and spline are Blender's Bezier. T switches the key between auto and spline.
 key t
 hold 20
 key t
 hold 20
-key t
-hold 20
-key t
-hold 20
-key t
-hold 20
-say: Right now the cube slows down before it touches the wall. For a hard stop it has to arrive at full speed. Press T twice to make this key linear. The curve now runs straight into the key, so the cube hits the wall and stops dead, like Ryan's handle trick.
-key t
-hold 15
-key t
+say: Right now the cube slows down before it touches the wall. For a hard stop it has to arrive at full speed. Click Linear on the editor's bar. The curve now runs straight into the key, so the cube hits the wall and stops dead, like Ryan's handle trick.
+click $GE_LINEAR
 caption: Linear
 hold 30
 say: Keys with spline or flat tangents have handles. Drag a handle's end to shape the curve yourself, and press B to let the two sides move on their own.

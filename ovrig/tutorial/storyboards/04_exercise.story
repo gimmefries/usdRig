@@ -24,7 +24,7 @@ caption: Pass 1: blocking
 say: Pass one is blocking. Like Ryan, we'll make a pose every 6 frames, starting on frame 0. Press S to key the cube where it stands.
 key s
 hold 15
-say: Frame 6 is the anticipation: the cube crouches before it jumps. Press R for the scale tool. Drag the centre box out to make the cube wider, then drag the green Y handle down to make it shorter. Shorter and wider keeps its volume, so it reads as a squash. Key it.
+say: Frame 6 is the anticipation: the cube crouches before it jumps. Press R for the scale tool. Drag the red X handle out to make the cube wider, then drag the green Y handle down to make it shorter. Shorter and wider keeps its volume, so it reads as a squash. Key it.
 frame 6
 hold 5
 key r
@@ -33,7 +33,7 @@ scaleto 1.25 0.65
 hold 5
 key s
 hold 15
-say: Frame 12 is the cube in the air. Press W and move it up and forward. Press E and drag the outer ring to lean it forward. Then press R, drag the centre box in to make it thinner, and drag the Y handle up to stretch it. Key it.
+say: Frame 12 is the cube in the air. Press W and move it up and forward. Press E and drag the blue ring to lean it forward. Then press R, drag the X handle in to make it thinner, and drag the Y handle up to stretch it. Key it.
 frame 12
 hold 5
 key w
@@ -100,7 +100,7 @@ key r
 scaleto 1.35 0.55
 key s
 hold 15
-say: On frame 48 it slides a little further and springs back to its normal size. Ryan clears the scale with Alt S. In ovRig, drag the centre box and the Y handle back until the readout says about 1. Key it.
+say: On frame 48 it slides a little further and springs back to its normal size. Ryan clears the scale with Alt S. In ovRig, drag the X handle and the Y handle back until the readout says about 1. Key it.
 frame 48
 hold 5
 key w

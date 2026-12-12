@@ -30,7 +30,7 @@ script.rs) plus these directives:
     cube: X Y                      where the cube's pivot, the middle of its
                                    base, is now (world units); upright, scale 1
     cubeat X Y RZ [RY W H]         the cube's pivot, Z turn, Y turn, width
-                                   (sx = sz) and height (sy) on the current
+                                   (sx) and height (sy) on the current
                                    frame, when a later pass comes back to it
 
 Cube and timeline commands, worked out from view:, range: and calib.txt:
@@ -42,17 +42,18 @@ Cube and timeline commands, worked out from view:, range: and calib.txt:
     scrub A B [N]                  drags along the ruler from frame A to B
     moveto X Y                     drags the move gizmo's centre box so the
                                    cube's pivot goes to X, Y (press W first)
-    turn D                         drags the rotate gizmo's view ring D degrees,
-                                   counterclockwise on screen (press E first)
+    turn D                         drags round the rotate gizmo's blue Z ring D
+                                   degrees, counterclockwise on screen (press E
+                                   first)
     spin D                         drags across the rotate gizmo's ball, clear of
                                    its rings, so the trackball turns the cube D
                                    degrees about the vertical (press E first)
-    scaleto W H                    drags the scale gizmo's centre box, then its
-                                   Y handle, so the cube's width becomes W and
-                                   its height H (press R first); key l, the
-                                   gizmo's orientation, is tracked, so the Y
-                                   handle is found along the cube's own up in
-                                   Object orientation
+    scaleto W H                    drags the scale gizmo's red X handle, then
+                                   its green Y handle, so the cube's width (sx)
+                                   becomes W and its height (sy) H (press R
+                                   first); key l, the gizmo's orientation, is
+                                   tracked, so the handles are found along the
+                                   cube's own axes in Object orientation
     frame N                        clicks frame N on the timeline's ruler
     slidekey A B [copy]            middle-drags the key mark at frame A to B
                                    (copy holds Shift, so it copies)
@@ -96,8 +97,7 @@ DEFAULTS = {
     "VIEW_RING": 96.0,     # rotate gizmo's view ring radius, px (1.2 x 80)
     "WIRE": 1.15,          # the cube control's wire box, half-size in units
     "GIZMO": 80.0,         # gizmo handle length and ball radius, px
-    "CENTRE_BOX": 10.0,    # the gizmo's centre box, half-size in px
-    "TOLERANCE": 8.0,      # how near a handle or ring a press must be, px
+        "TOLERANCE": 8.0,      # how near a handle or ring a press must be, px
 }
 ORIENTATIONS = ["World", "Object", "Parent"]
 
@@ -177,7 +177,7 @@ class Course:
 
     def set_cube(self, x, y, rz=0.0, ry=0.0, w=1.0, h=1.0):
         """The cube's pivot (the middle of its base), its Z and Y turns in
-        degrees, its width (sx = sz) and its height (sy)."""
+        degrees, its width (sx) and its height (sy)."""
         self.cube = {"x": x, "y": y, "rz": rz, "ry": ry, "w": w, "h": h}
 
     def up(self):
@@ -308,34 +308,40 @@ class Course:
             raise ValueError("no clear place on the trackball")
         return where
 
-    def handle_dir(self):
-        """The scale gizmo's Y handle on screen, px per px, y down."""
+    def handle_dir(self, axis=1):
+        """A scale gizmo handle on screen, px per px, y down: axis 0 is X,
+        1 is Y. Seen from the front, a turned cube's X handle under Object
+        orientation is foreshortened by its Y turn."""
         if self.orientation() == "World":
-            return 0.0, -1.0
+            return (1.0, 0.0) if axis == 0 else (0.0, -1.0)
         ux, uy = self.up()
-        return ux, -uy
+        if axis == 1:
+            return ux, -uy
+        b = math.cos(math.radians(self.cube["ry"]))
+        return uy * b, ux * b
 
     def scale_to(self, w, h):
-        """The centre box scales all three channels by one factor, the
-        cursor's distance from the pivot over its distance at the press;
-        the Y handle then scales sy alone (gizmo.rs)."""
+        """The X handle scales sx and the Y handle scales sy, each by the
+        cursor's distance from the pivot over its distance at the press
+        (gizmo.rs). Both presses sit 60 px out along their handle, so a few
+        pixels of error in the pivot barely change the factor; the centre
+        box is only 10 px each way and a press near the pivot makes the
+        factor too coarse to hit a width. sz is left alone: it can't be
+        seen from the front."""
         px, py = self.pivot_screen()
         c = self.cube
-        f = w / c["w"]
-        if abs(f - 1) > 0.005:
-            off = self.num("CENTRE_BOX") * 0.8
-            dx1, dy1 = self.pixels(off, -off)
-            dx2, dy2 = self.pixels(off * f, -off * f)
-            self.drag(px + dx1, py + dy1, px + dx2, py + dy2, 12, [])
-            c["w"], c["h"] = c["w"] * f, c["h"] * f
-        g = h / c["h"]
-        if abs(g - 1) > 0.005:
-            hx, hy = self.handle_dir()
-            reach = 0.75 * self.num("GIZMO")
+        reach = 0.75 * self.num("GIZMO")
+        for axis, key, target in ((0, "w", w), (1, "h", h)):
+            f = target / c[key]
+            if abs(f - 1) <= 0.005:
+                continue
+            hx, hy = self.handle_dir(axis)
+            if math.hypot(hx, hy) < 0.3:
+                raise ValueError("the X handle points at the camera; scale before the turn")
             dx1, dy1 = self.pixels(hx * reach, hy * reach)
-            dx2, dy2 = self.pixels(hx * reach * g, hy * reach * g)
+            dx2, dy2 = self.pixels(hx * reach * f, hy * reach * f)
             self.drag(px + dx1, py + dy1, px + dx2, py + dy2, 16, [])
-            c["h"] = h
+            c[key] = target
 
     # -- commands ------------------------------------------------------
     def pointer(self, phase, x, y, mods):
@@ -448,12 +454,16 @@ class Course:
             self.drag(x1, y1, x2, y2, steps, [])
             self.cube["x"], self.cube["y"] = tx, ty
         elif head == "turn":
+            # The blue Z ring, seen face on from the front: a circle of the
+            # gizmo's size. Dragging round it turns about Z alone; the view
+            # ring turns about the line to the eye, which tilts a cube that
+            # sits off the middle of the view.
             deg = float(words[1])
             cx, cy = self.pivot_screen()
-            ring = self.num("VIEW_RING")
+            ax, ay = self.rings()[2]
             def on_ring(a):
-                dx, dy = self.pixels(ring * math.cos(math.radians(a)),
-                                     -ring * math.sin(math.radians(a)))
+                dx, dy = self.pixels(ax * math.cos(math.radians(a)),
+                                     -ay * math.sin(math.radians(a)))
                 return cx + dx, cy + dy
             start = 60.0
             steps = max(12, int(abs(deg) / 3))

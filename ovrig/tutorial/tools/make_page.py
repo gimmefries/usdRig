@@ -15,13 +15,13 @@ import os
 MAP = [
     ("The red cube with eyes", "The cube rig in the starter shot", "Its one control, Cube, has Blender's nine channels: location, rotation and scale on X, Y and Z. The eyes ride along."),
     ("The cube's origin at its base", "The Cube control's pivot is at the middle of its base", "It turns about its feet and scales from the floor."),
-    ("Squash and stretch: S Z, then S Shift+Z", "R, then drag the Y handle; drag the centre box for the other two axes", "The centre box scales all three axes at once, so set the width with it first, then the height."),
-    ("Alt+S: clear scale", "R, then drag the centre box and the Y handle back to 1", "No clear-scale key yet; the drag's readout shows the factor."),
+    ("Squash and stretch: S Z, then S Shift+Z", "R, then drag the X handle for width and the Y handle for height", "The centre box scales all three axes at once; the handles scale one axis each, which is easier to aim."),
+    ("Alt+S: clear scale", "R, then drag the X and Y handles back to 1", "No clear-scale key yet; the drag's readout shows the factor."),
     ("Transform orientation: Local", "L until the gizmo says Object", "A tilted cube then stretches along its own up."),
     ("Click the cube to select it", "Click the cube's wire box", "You select the rig's control, which carries the mesh."),
     ("I: Location, Rotation and Scale", "S: set a key on all nine channels", "No auto keying yet: press S after each pose."),
     ("G: move", "W, then drag the gizmo's centre square or an arrow", "Q goes back to plain selecting."),
-    ("R: rotate", "E, then drag a ring", "The outer ring turns the cube in the view's plane. Drag inside the ball, away from the rings, to tumble it, like R R."),
+    ("R: rotate", "E, then drag a ring", "The blue ring turns the cube about Z, facing you from the front. Drag inside the ball, away from the rings, to tumble it, like R R."),
     ("S: scale", "R, then drag a handle", "S is taken by setting keys."),
     ("Numpad side and front views", "Alt-drag to orbit; F frames the shot", "No preset views yet."),
     ("Drag in the timeline to scrub", "Drag along the timeline's top row", ""),
@@ -35,7 +35,7 @@ MAP = [
     ("X: delete a key", "Delete in the graph editor", "The timeline has no delete yet."),
     ("Graph Editor", "G opens it over the viewport; A frames all", "It can also dock on the timeline."),
     ("Drag handles for a hard stop", "T to Linear on the key, or drag its handle", "B breaks a handle so its sides move on their own."),
-    ("T: Constant, Linear, Bezier", "T steps auto, spline, linear, flat, step", "Step is Constant; auto and spline are Bezier. T works on the keys you pick in the graph editor, one at a time."),
+    ("T: Constant, Linear, Bezier", "The graph editor's bar buttons: auto, spline, linear, flat, step", "Step is Constant; auto and spline are Bezier. T only switches between auto and spline."),
     ("Ctrl+Z, Ctrl+Shift+Z", "Ctrl+Z, Ctrl+Shift+Z", ""),
 ]
 MISSING = [
@@ -51,7 +51,7 @@ MISSING = [
 KEYS = [("S", "Set a key"), ("W / E / R", "Move, rotate, scale"), ("Space", "Play and stop"),
         ("Left / Right", "Step a frame"), ("Home / End", "First and last frame"),
         (", / .", "Previous and next key"), ("G", "Graph editor"), ("A", "Frame every curve"),
-        ("T", "Next tangent type"), ("B", "Break or unify"), ("I", "Insert key on a curve"),
+        ("T", "Auto or spline tangent"), ("B", "Break or unify"), ("I", "Insert key on a curve"),
         ("L", "Gizmo orientation"), ("F", "Frame the shot"), ("Alt + drag", "Orbit, pan, zoom"), ("Ctrl+Z", "Undo")]
 
 

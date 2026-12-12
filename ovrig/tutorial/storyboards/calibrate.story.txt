@@ -3,7 +3,7 @@
 # then run build... calib_build/course.script on CubeFirstShot.usda. Look at the
 # saved frames: c00 the opened shot, c01 the front view, c02 the cube selected
 # with the move tool (its centre square should sit on the middle of the cube's base),
-# c03 the rotate tool (the view ring is the outer circle), c04 frame 100
+# c03 the rotate tool (the blue Z ring faces the camera), c04 frame 100
 # picked on the ruler, c05 the graph editor after A with the frame 100 key.
 title: calibration
 run: course

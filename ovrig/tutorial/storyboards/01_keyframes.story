@@ -18,7 +18,7 @@ key w
 hold 10
 moveto 3 1
 hold 15
-say: Press E for the rotate tool, which is R in Blender. Drag the outer ring to tip the cube a quarter turn onto its side, as if it rolled there. It turns about the middle of its base, like Ryan's cube.
+say: Press E for the rotate tool, which is R in Blender. Drag the blue ring, the one that faces you, to tip the cube a quarter turn onto its side, as if it rolled there. It turns about the middle of its base, like Ryan's cube.
 key e
 hold 10
 turn -90

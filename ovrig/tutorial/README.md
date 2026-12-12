@@ -34,11 +34,11 @@ camera (yaw 30, pitch 15) by 100 px and -50 px, which makes yaw and pitch 0.
 ovRig frames the shot's bounding box when it opens, so with the box given on
 each lesson's `view:` line `expand.py` works out where the cube's pivot (the
 middle of its base) is on screen. `moveto X Y` drags the move gizmo's centre
-square from there, `turn D` drags the rotate gizmo's outer view ring (96 px)
+square from there, `turn D` drags round the rotate gizmo's blue Z ring (80 px)
 by D degrees, `spin D` drags sideways across the rotate gizmo's ball, clear
 of its rings, for the trackball's turn about the vertical, `scaleto W H`
-drags the scale gizmo's centre box and then its Y handle (along the cube's
-own up once `key l` has set the Object orientation), and
+drags the scale gizmo's X handle and then its Y handle (along the cube's
+own axes once `key l` has set the Object orientation), and
 `frame`, `slidekey` and `rangeend` use the timeline's layout (12 px insets,
 22 px ruler, 16 px lanes and range bar). The numbers come from the ovRig
 source and are listed in `DEFAULTS` at the top of `expand.py`; any of them
@@ -62,8 +62,11 @@ can be overridden in `calib.txt`.
    gizmo's centre square sits on the middle of the cube's base before and after the
    move, and that frame 100 was picked. If the square is off, set
    `CUBE_FIX`; if the view isn't straight on, check `ORBIT_RATE` and the
-   pitch direction. Then measure `GE_TX_KEY` and `GE_EMPTY` from the last
-   still (the graph editor after A).
+   pitch direction. Then run lessons 00 to 03 once without
+   recording and measure `GE_TX_KEY`, `GE_EMPTY` and `GE_LINEAR` from lesson
+   3's graph editor after A, not from the calibration still: lesson 1's turn
+   adds curves, so the framing differs. Confirm with a probe that
+   `GE_TX_KEY` selects the tx key at frame 100.
 3. **Record.** Two runs, one per shot:
    ```
    python KIT/tools/expand.py --calib KIT/calib.txt --frames D:/ovrig_frames --out KIT/build KIT/storyboards/0*.story
@@ -91,9 +94,18 @@ can be overridden in `calib.txt`.
   run of lesson 4, check that the cube scales from its base, that the wire
   box follows it, and that after `key l` the Y handle points along the
   tilted cube's own up.
-- `scaleto W H` presses 8 px from the pivot inside the centre box (the box
-  is 10 px each way), so a drag there is coarse: about 1% per 0.15 px. The
-  readout shows the factor; a few percent off does not change the poses.
+- `scaleto W H` presses 60 px out along the X handle, then the Y handle,
+  so the factor (distance from the pivot over the distance at the press)
+  is fine-grained and a few pixels of pivot error barely move it. It
+  leaves sz alone, which the front view can't show. The first HiveMind
+  probe found the old centre-box press (8 px from the pivot) missed the box.
+- `turn D` uses the blue Z ring, not the outer view ring: the view ring
+  turns about the line to the eye, and in lesson 1 that left the cube
+  tilted (rx 7.9, ry 3.9) after a -90 turn.
+- T only switches a key between auto and spline (graph_editor.rs: a
+  spline key has no shared type, so the cycle starts over), so lesson 3
+  clicks the bar's Linear button for the hard stop. Linear on both sides
+  makes the segment into the key straight (curves.cpp SetSegments).
 - `spin D` takes the trackball's rate, travel / (2 x 80 px) x 180 degrees,
   from `gizmo.rs`. If the cube turns more or less than the narration says,
   scale the drag in `expand.py`.

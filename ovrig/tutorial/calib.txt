@@ -14,7 +14,12 @@
 CUBE_FIX = 0 0
 ORBIT = 0.25 0.75          # empty floor-level spot where the Alt orbit starts
 
-# Graph editor points: placeholders, to be measured on HiveMind from the
-# calibration run's last still (the graph editor after A).
+# Graph editor points: measure them on HiveMind from lesson 3's own frames
+# (the graph editor after A), not the calibration still: lesson 1's turn
+# adds curves, so the framing differs. Confirm GE_TX_KEY with a probe click.
 GE_TX_KEY = 0.62 0.20      # the sideways (tx) curve's key at frame 100
 GE_EMPTY = 0.30 0.70       # empty space inside the graph editor
+GE_LINEAR = 0.80 0.03      # the Linear button on the editor's bar, the fifth
+                           # from its left; the bar sits at the plot's top
+                           # right, Linear's middle 251 px left of the plot's
+                           # right edge and 4 px + half a field below its top
