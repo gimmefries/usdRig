@@ -130,7 +130,7 @@ key r
 scaleto 0.85 1.35
 key s
 hold 15
-say: On frame 72 it lands, turned a little further, and squashes. On frame 78 it springs back, and on frame 84 it holds, so copy 78 to 84.
+say: On frame 72 it lands, turned a little further, and squashes. Turned this far, the cube's red and blue handles line up on screen, so press L once to set the gizmo to Parent before you scale, then press L twice to go back to Object. On frame 78 it springs back, and on frame 84 it holds, so copy 78 to 84.
 frame 72
 hold 5
 key w

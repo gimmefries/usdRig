@@ -99,6 +99,13 @@ can be overridden in `calib.txt`.
   is fine-grained and a few pixels of pivot error barely move it. It
   leaves sz alone, which the front view can't show. The first HiveMind
   probe found the old centre-box press (8 px from the pivot) missed the box.
+  Turned about Y under Object orientation, the X handle lines up with the
+  blue Z handle on screen; for a positive turn the Z handle is in front and
+  takes the press (second HiveMind probe, frames 72 to 90). `scaleto` then
+  presses X past the Z handle's end, or, past about 40 degrees, presses L
+  once for Parent, scales, and presses L twice to come back to Object.
+  Lesson 4's frame-72 narration says so. A Y drag of only a few pixels
+  (1.40 to 1.45 at frame 36) may not register; heights stay within about 4%.
 - `turn D` uses the blue Z ring, not the outer view ring: the view ring
   turns about the line to the eye, and in lesson 1 that left the cube
   tilted (rx 7.9, ry 3.9) after a -90 turn.

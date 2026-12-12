@@ -277,7 +277,7 @@ class Course:
         about the pivot: (half-width, half-height) in px. A ring seen edge
         on is a line, half-width or half-height 0."""
         size = self.num("GIZMO")
-        b = math.radians(self.cube["ry"]) if self.orientation() != "World" else 0.0
+        b = math.radians(self.cube["ry"]) if self.orientation() == "Object" else 0.0
         return [(size * abs(math.sin(b)), size),   # X ring
                 (size, 0.0),                       # Y ring, edge on
                 (size * abs(math.cos(b)), size)]   # Z ring
@@ -312,7 +312,8 @@ class Course:
         """A scale gizmo handle on screen, px per px, y down: axis 0 is X,
         1 is Y. Seen from the front, a turned cube's X handle under Object
         orientation is foreshortened by its Y turn."""
-        if self.orientation() == "World":
+        if self.orientation() != "Object":
+            # World, or Parent: the cube's parent is the unturned root.
             return (1.0, 0.0) if axis == 0 else (0.0, -1.0)
         ux, uy = self.up()
         if axis == 1:
@@ -331,6 +332,27 @@ class Course:
         px, py = self.pivot_screen()
         c = self.cube
         reach = 0.75 * self.num("GIZMO")
+        # Turned about Y under Object orientation, the X handle and the
+        # blue Z handle lie along one line on screen. The HiveMind probe
+        # (Dec 12) found that for a positive Y turn they point the same way
+        # and the Z handle, in front, takes the press. So press X past the
+        # Z handle's end where X is long enough; where it isn't (turns past
+        # about 40 degrees), press L once for Parent (the root's axes: X runs
+        # across the screen, Z at the camera), scale, and press L twice to
+        # come back to Object.
+        switched = False
+        x_reach = reach
+        if self.orientation() == "Object" and abs(w / c["w"] - 1) > 0.005:
+            b = math.radians(c["ry"])
+            x_len = self.num("GIZMO") * abs(math.cos(b))
+            z_len = self.num("GIZMO") * abs(math.sin(b))
+            clear = z_len + self.num("TOLERANCE") + 2
+            if math.sin(b) > 0 and reach * abs(math.cos(b)) < clear:
+                if clear <= x_len - 3:
+                    x_reach = clear / abs(math.cos(b))
+                else:
+                    self.run("key l")
+                    switched = True
         for axis, key, target in ((0, "w", w), (1, "h", h)):
             f = target / c[key]
             if abs(f - 1) <= 0.005:
@@ -338,10 +360,14 @@ class Course:
             hx, hy = self.handle_dir(axis)
             if math.hypot(hx, hy) < 0.3:
                 raise ValueError("the X handle points at the camera; scale before the turn")
-            dx1, dy1 = self.pixels(hx * reach, hy * reach)
-            dx2, dy2 = self.pixels(hx * reach * f, hy * reach * f)
+            r = x_reach if axis == 0 else reach
+            dx1, dy1 = self.pixels(hx * r, hy * r)
+            dx2, dy2 = self.pixels(hx * r * f, hy * r * f)
             self.drag(px + dx1, py + dy1, px + dx2, py + dy2, 16, [])
             c[key] = target
+        if switched:
+            self.run("key l")
+            self.run("key l")
 
     # -- commands ------------------------------------------------------
     def pointer(self, phase, x, y, mods):
