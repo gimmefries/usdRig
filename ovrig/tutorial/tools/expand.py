@@ -98,6 +98,7 @@ DEFAULTS = {
     "WIRE": 1.15,          # the cube control's wire box, half-size in units
     "GIZMO": 80.0,         # gizmo handle length and ball radius, px
         "TOLERANCE": 8.0,      # how near a handle or ring a press must be, px
+    "TAP_SLOP": 6.0,       # a pointer that moves less than this is a click
 }
 ORIENTATIONS = ["World", "Object", "Parent"]
 
@@ -363,7 +364,25 @@ class Course:
             r = x_reach if axis == 0 else reach
             dx1, dy1 = self.pixels(hx * r, hy * r)
             dx2, dy2 = self.pixels(hx * r * f, hy * r * f)
-            self.drag(px + dx1, py + dy1, px + dx2, py + dy2, 16, [])
+            if abs(r * (f - 1)) * math.hypot(hx, hy) < self.num("TAP_SLOP") + 2:
+                # A move under the 6 px tap slop is a click, not a drag
+                # (ovrig-input), so go 10 px out first and come back: the
+                # factor depends only on where the cursor ends.
+                o = 10.0 if f >= 1 else -10.0
+                n = math.hypot(hx, hy)
+                ox, oy = self.pixels(hx / n * o, hy / n * o)
+                self.pointer("press", px + dx1, py + dy1, [])
+                for i in range(1, 7):
+                    t = i / 6
+                    self.pointer("move", px + dx1 + ox * t, py + dy1 + oy * t, [])
+                ex, ey = px + dx1 + ox, py + dy1 + oy
+                for i in range(1, 7):
+                    t = i / 6
+                    self.pointer("move", ex + (px + dx2 - ex) * t, ey + (py + dy2 - ey) * t, [])
+                self.pointer("release", px + dx2, py + dy2, [])
+                self.emit("wait 1")
+            else:
+                self.drag(px + dx1, py + dy1, px + dx2, py + dy2, 16, [])
             c[key] = target
         if switched:
             self.run("key l")
