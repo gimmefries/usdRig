@@ -6,21 +6,20 @@ until the last step publishes the page.
 Published draft page (republish to this slug with the videos):
 `bb779164-8de6-4cea-b48b-dfe021a3a836`
 
-The course follows Ryan King Art's beginner Blender tutorial (featured by
-80.lv): you animate a cube. In ovRig that cube is a small rig.
+You animate a cube. In ovRig that cube is a small rig.
 
 ## What is in the kit
 
 | Path | What it is |
 | --- | --- |
-| `starter/CubeRig.usda` | The cube character, built to look like Ryan's: a red 2 x 2 x 2 cube with bevelled edges and two big white oval eyes with black pupils on its front. One control, `Cube`, with avars tx ty tz, rx ry rz, sx sy sz (Blender's Location, Rotation and Scale) and its pivot at the middle of the base, like Ryan's cube origin. Squash and stretch is its scale, as in the video |
-| `starter/CubeFirstShot.usda` | Lessons 0 to 3: the cube on a floor with a wall to its right, frames 1 to 250 at 24 fps, no keys |
+| `starter/CubeRig.usda` | The cube character: a red 2 x 2 x 2 cube with bevelled edges and two big white oval eyes with black pupils on its front. One control, `Cube`, with avars tx ty tz, rx ry rz, sx sy sz (Blender's Location, Rotation and Scale) and its pivot at the middle of the base. Squash and stretch is its scale |
+| `starter/CubeFirstShot.usda` | Lessons 1 to 3: the cube on a floor with a wall to its right, frames 1 to 250 at 24 fps, no keys |
 | `starter/CubeJumpShot.usda` | Lesson 4, the exercise: the cube on an open floor, frames 0 to 110 (the lesson trims the end to 100) |
-| `storyboards/0*.story` | The five lessons: ovRig script commands, cube and timeline commands, and `say:` narration |
+| `storyboards/0*.story` | The four lessons: ovRig script commands, cube and timeline commands, and `say:` narration |
 | `storyboards/calibrate.story.txt` | A short run that saves stills for checking the computed screen points |
 | `calib.txt` | Overrides for the computed layout, and the two graph editor points to measure |
 | `tools/expand.py` | Storyboards to `--script` runs that save a frame per step, plus the cursor and caption track |
-| `tools/narrate.py` | Narration WAVs with a local voice: Windows SAPI (no install), Kokoro or Piper |
+| `tools/narrate.py` | Narration WAVs with a local voice: Chatterbox, Kokoro, Piper or Windows SAPI (no install) |
 | `tools/assemble.py` | Frames + track + WAVs to one MP4 per lesson (Pillow, ffmpeg) |
 | `tools/make_page.py` | The tutorial page, with videos once they exist |
 
@@ -29,7 +28,7 @@ so S writes curve keys the timeline and graph editor show, not time samples.
 
 ## How the storyboards find things on screen
 
-The lessons work in a straight front view: lesson 0 Alt-drags the default
+The lessons work in a straight front view: lesson 1 opens by Alt-dragging the default
 camera (yaw 30, pitch 15) by 100 px and -50 px, which makes yaw and pitch 0.
 ovRig frames the shot's bounding box when it opens, so with the box given on
 each lesson's `view:` line `expand.py` works out where the cube's pivot (the
@@ -62,7 +61,7 @@ can be overridden in `calib.txt`.
    gizmo's centre square sits on the middle of the cube's base before and after the
    move, and that frame 100 was picked. If the square is off, set
    `CUBE_FIX`; if the view isn't straight on, check `ORBIT_RATE` and the
-   pitch direction. Then run lessons 00 to 03 once without
+   pitch direction. Then run lessons 01 to 03 once without
    recording and measure `GE_TX_KEY`, `GE_EMPTY` and `GE_LINEAR` from lesson
    3's graph editor after A, not from the calibration still: lesson 1's turn
    adds curves, so the framing differs. Confirm with a probe that
@@ -70,7 +69,7 @@ can be overridden in `calib.txt`.
 3. **Record.** Two runs, one per shot:
    ```
    python KIT/tools/expand.py --calib KIT/calib.txt --frames D:/ovrig_frames --out KIT/build KIT/storyboards/0*.story
-   for %s in (00_meet_ovrig 01_keyframes 02_timeline 03_graph_editor 04_exercise) do mkdir D:\ovrig_frames\%s
+   for %s in (01_keyframes 02_timeline 03_graph_editor 04_exercise) do mkdir D:\ovrig_frames\%s
    ovrig --layer KIT/starter/CubeFirstShot.usda --size 1600x900 --workspace animate --script KIT/build/course.script
    ovrig --layer KIT/starter/CubeJumpShot.usda --size 1600x900 --workspace animate --script KIT/build/exercise.script
    ```
@@ -118,7 +117,7 @@ can be overridden in `calib.txt`.
 - `spin D` takes the trackball's rate, travel / (2 x 80 px) x 180 degrees,
   from `gizmo.rs`. If the cube turns more or less than the narration says,
   scale the drag in `expand.py`.
-- Ryan sets his blocking keys to Constant. ovRig's graph editor has no
+- Blocking keys are often set to Constant. ovRig's graph editor has no
   select-all for keys, so lesson 4 keeps them smooth and says so.
 - The polish pass's `cubeat` lines give the pose on each copied key, worked
   out from the blocking. If a retimed key landed a frame off, the copy and

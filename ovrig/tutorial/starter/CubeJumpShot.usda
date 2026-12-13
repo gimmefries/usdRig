@@ -1,10 +1,9 @@
 #usda 1.0
 (
     """
-    Lesson 5 of the ovRig beginner course, the practice exercise: the cube
-    character on an open floor, as in Ryan King Art's exercise, where it
-    makes three hops and a spin. The blocking runs to frame 108, so the
-    range is 0 to 110; the lesson trims the end to 100, as the video does.
+    Lesson 4 of the ovRig beginner course, the practice exercise: the cube
+    character on an open floor, where it makes three hops and a spin. The blocking runs to frame 108, so the
+    range is 0 to 110; the lesson trims the end to 100.
     Open it from the repository root:
 
         ovrig --layer ovrig/tutorial/starter/CubeJumpShot.usda

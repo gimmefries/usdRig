@@ -43,7 +43,7 @@ MISSING = [
     ("Selecting every key to set Constant for blocking", "The graph editor has no select-all for keys yet, so the exercise keeps its blocking keys smooth."),
     ("Keying one channel, such as Rotation only", "S always keys all nine channels. The graph editor's I key adds a key to one curve."),
     ("Typing values in the Transform panel", "No panel for typing a control's values yet. Move it with the gizmo."),
-    ("Animating a material", "ovRig has no material editor, so the course skips that part of the video."),
+    ("Animating a material", "ovRig has no material editor yet."),
     ("Adding objects, Bevel and smooth shading", "ovRig doesn't build scenes. The cube comes already bevelled, and the floor and wall come ready-made in the starter shots."),
     ("Animating the camera", "ovRig's viewport camera isn't a scene camera you can key, so the exercise has no camera move."),
     ("Render Animation and the Video Sequencer", "Not in ovRig yet. Playblast is planned for a later milestone; this course's videos were captured with ovRig's own script runner."),
@@ -103,7 +103,7 @@ def main():
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Animate in ovRig: a beginner's course</title>
-<meta name="claude:search" content="A beginner's animation course for ovRig, a standalone USD animation and rigging app, modelled on a well-known Blender course for complete beginners. Narrated lessons cover keyframes, the timeline and the graph editor, with a Blender to ovRig shortcut map and a list of what ovRig does not do yet.">
+<meta name="claude:search" content="A beginner's animation course for ovRig, a standalone USD animation and rigging app. Narrated lessons cover keyframes, the timeline and the graph editor, with a Blender to ovRig shortcut map and a list of what ovRig does not do yet.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -143,8 +143,8 @@ footer{{padding:28px 20px 48px;color:var(--soft);font-size:14px}}
 </style></head><body>
 <header><div class="hero">
  <div><h1>Animate in ovRig: a beginner's course</h1>
- <p>The 80.lv pick of Blender's best course for complete beginners, redone for ovRig: keyframes, the timeline and the graph editor, in {length}.</p>
- <p>You'll animate the little cube character from the Blender course, and squash and stretch it by scaling it, as Ryan does. In ovRig it's a cube rig with one control, Cube, that has the same nine channels as Blender's cube and its pivot at its base.</p>{note}</div>
+ <p>Your first animation in ovRig, step by step: keyframes, the timeline, the graph editor and squash and stretch, in {length}.</p>
+ <p>You'll animate a little cube character, and squash and stretch it by scaling it. It's a cube rig with one control, Cube, that has the same nine channels as Blender's cube and its pivot at its base.</p>{note}</div>
  <svg class="tl" viewBox="0 0 520 300" role="img" aria-label="A curve through three keys over a timeline">
   <rect x="0" y="0" width="520" height="300" rx="14" fill="#0c3242"/>
   <g stroke="#174a5e">{''.join(f'<line x1="{30+i*46}" y1="30" x2="{30+i*46}" y2="230"/>' for i in range(11))}</g>
@@ -165,14 +165,14 @@ footer{{padding:28px 20px 48px;color:var(--soft);font-size:14px}}
 <p><code>ovrig --layer ovrig/tutorial/starter/CubeFirstShot.usda --workspace animate</code></p>
 <p>It holds the cube on a floor, with a wall for lesson 3, and runs from frame 1 to 250 at 24 frames a second, like a new Blender file. The exercise has its own shot, an open floor for the cube's hops, frames 0 to 110:</p>
 <p><code>ovrig --layer ovrig/tutorial/starter/CubeJumpShot.usda --workspace animate</code></p>
-<p>The cube rig is <code>CubeRig.usda</code>: a red 2 by 2 by 2 cube, the size of Blender's default cube, with bevelled edges and two big oval eyes on its front, like Ryan's. Its one control, Cube, carries the body and the eyes. Its pivot is the middle of the cube's base, where Ryan put his cube's origin, so it turns about its feet and squashes and stretches from the floor when you scale it.</p></section>
+<p>The cube rig is <code>CubeRig.usda</code>: a red 2 by 2 by 2 cube, the size of Blender's default cube, with bevelled edges and two big oval eyes on its front. Its one control, Cube, carries the body and the eyes. Its pivot is the middle of the cube's base, so it turns about its feet and squashes and stretches from the floor when you scale it.</p></section>
 {body}
 <section id="map"><h2>Blender to ovRig</h2>
 <table class="stack"><thead><tr><th>In Blender</th><th>In ovRig</th><th>Note</th></tr></thead><tbody>{rows}</tbody></table></section>
 <section id="keys"><h2>The keys you used</h2><div class="keys">{keys}</div></section>
 <section id="missing"><h2>Not yet in ovRig</h2><ul class="miss">{missing}</ul></section>
 </main>
-<footer>Based on ovRig's ovrig/app-icon branch (stack tip on 11 December 2026). Blender steps follow Ryan King Art's beginner animation tutorial, as featured by 80.lv.</footer>
+<footer>Based on ovRig's ovrig/app-icon branch (stack tip on 11 December 2026).</footer>
 </body></html>"""
     os.makedirs(a.out, exist_ok=True)
     with open(os.path.join(a.out, "index.html"), "w", encoding="utf-8") as f:

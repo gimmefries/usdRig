@@ -1,17 +1,15 @@
 #usda 1.0
 (
     """
-    The beginner course's cube character: the usdRig twin of the cube in
-    Ryan King Art's Blender tutorial "Animation for Complete Beginners": a
-    red cube with bevelled edges and two big white oval eyes with black
-    pupils on its front, as on the video's title card.
+    The beginner course's cube character: a red cube with bevelled edges
+    and two big white oval eyes with black pupils on its front.
 
     One control, Cube, is the cube itself, like the Blender cube object:
     nine channels, tx ty tz (Location), rx ry rz (Rotation, degrees, XYZ
     order like Blender's default) and sx sy sz (Scale). Its pivot is at the
-    middle of the cube's base, as Ryan set the Blender cube's origin, so the
+    middle of the cube's base, so the
     cube turns about its base and scales from the floor. Squash and stretch
-    is done the way the video does it, by scaling the cube itself: sy down
+    is done by scaling the cube itself: sy down
     and sx, sz up to squash, the other way to stretch. The scale is in the
     cube's own axes, so a tilted cube stretches along its own up, like
     Blender's local Z. Matrix movers carry the body and the eyes with it.

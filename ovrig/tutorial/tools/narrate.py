@@ -4,11 +4,16 @@ runs on this machine. Nothing is sent anywhere.
 
     python tools/narrate.py --engine sapi   build/narration.json build/voice
     python tools/narrate.py --engine kokoro build/narration.json build/voice
+    python tools/narrate.py --engine chatterbox build/narration.json build/voice
     python tools/narrate.py --engine piper --model en_US-lessac-medium.onnx \
         build/narration.json build/voice
 
 sapi    Windows' built-in voice through PowerShell. Needs no install.
 kokoro  Kokoro-82M on the GPU (pip package `kokoro` and `soundfile`).
+chatterbox  Resemble AI's Chatterbox on the GPU (pip package `chatterbox-tts`,
+        MIT licence; every file carries its inaudible watermark). The most
+        human-sounding of the three. --ref takes a 10 s WAV of a voice to
+        copy; --exaggeration (default 0.6) makes the delivery livelier.
 piper   the Piper command line with a downloaded .onnx voice.
 
 Writes VOICE_DIR/<cue id>.wav for every cue, skipping files already there,
@@ -52,6 +57,22 @@ def kokoro(text, out, voice, rate):
     sf.write(out, np.concatenate(parts), 24000)
 
 
+_chatterbox = None
+
+
+def chatterbox(text, out, ref, exaggeration):
+    global _chatterbox
+    import torchaudio as ta
+    if _chatterbox is None:
+        from chatterbox.tts import ChatterboxTTS
+        _chatterbox = ChatterboxTTS.from_pretrained(device="cuda")
+    kw = {"exaggeration": exaggeration, "cfg_weight": 0.5}
+    if ref:
+        kw["audio_prompt_path"] = ref
+    wav = _chatterbox.generate(text, **kw)
+    ta.save(out, wav, _chatterbox.sr)
+
+
 def piper(text, out, model, rate):
     if not model:
         sys.exit("piper needs --model VOICE.onnx")
@@ -62,9 +83,11 @@ def piper(text, out, model, rate):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--engine", choices=["sapi", "kokoro", "piper"], default="sapi")
+    ap.add_argument("--engine", choices=["sapi", "kokoro", "chatterbox", "piper"], default="sapi")
     ap.add_argument("--voice", default="", help="sapi voice name or kokoro voice id")
     ap.add_argument("--model", default="", help="piper .onnx voice")
+    ap.add_argument("--ref", default="", help="chatterbox: WAV of a voice to copy")
+    ap.add_argument("--exaggeration", type=float, default=0.6, help="chatterbox: 0.5 calm .. 0.8 lively")
     ap.add_argument("--rate", type=int, default=0, help="-5 slower .. 5 faster")
     ap.add_argument("narration")
     ap.add_argument("voice_dir")
@@ -79,6 +102,8 @@ def main():
             print(cue["id"], cue["text"][:60])
             if a.engine == "sapi":
                 sapi(cue["text"], out, a.voice, a.rate)
+            elif a.engine == "chatterbox":
+                chatterbox(cue["text"], out, a.ref, a.exaggeration)
             elif a.engine == "kokoro":
                 kokoro(cue["text"], out, a.voice, a.rate)
             else:
