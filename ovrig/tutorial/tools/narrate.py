@@ -12,8 +12,12 @@ sapi    Windows' built-in voice through PowerShell. Needs no install.
 kokoro  Kokoro-82M on the GPU (pip package `kokoro` and `soundfile`).
 chatterbox  Resemble AI's Chatterbox on the GPU (pip package `chatterbox-tts`,
         MIT licence; every file carries its inaudible watermark). The most
-        human-sounding of the three. --ref takes a 10 s WAV of a voice to
-        copy; --exaggeration (default 0.6) makes the delivery livelier.
+        human-sounding of the three. Each sentence is spoken on its own and
+        joined with a short breath, which paces it like a person; every cue
+        is levelled to one loudness. --ref takes a 10 s WAV of a voice to
+        copy; --exaggeration (default 0.5) is how lively it is and
+        --cfg-weight (default 0.35) how fast: lower is slower and calmer.
+        Not seeded, so deleting a WAV and running again gives a new take.
 piper   the Piper command line with a downloaded .onnx voice.
 
 Writes VOICE_DIR/<cue id>.wav for every cue, skipping files already there,
@@ -22,9 +26,11 @@ so editing one line and running again redoes only that line (delete its WAV).
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
+import wave
 
 
 def sapi(text, out, voice, rate):
@@ -60,17 +66,58 @@ def kokoro(text, out, voice, rate):
 _chatterbox = None
 
 
-def chatterbox(text, out, ref, exaggeration):
+def _sentences(text):
+    """Splits a cue into sentences, keeping short ones with their neighbour:
+    Chatterbox paces a sentence at a time far better than a paragraph."""
+    parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", text) if p.strip()]
+    out = []
+    for p in parts:
+        if out and (len(p.split()) < 3 or len(out[-1].split()) < 3):
+            out[-1] += " " + p
+        else:
+            out.append(p)
+    return out
+
+
+def _trim(x, sr, floor=0.01):
+    """Cuts the model's quiet lead-in and tail, keeping 40 ms either side."""
+    import numpy as np
+    loud = np.nonzero(np.abs(x) > floor)[0]
+    if not len(loud):
+        return x
+    pad = int(0.04 * sr)
+    return x[max(0, loud[0] - pad):loud[-1] + pad]
+
+
+def chatterbox(text, out, ref, exaggeration, cfg_weight):
     global _chatterbox
-    import torchaudio as ta
+    import numpy as np
     if _chatterbox is None:
         from chatterbox.tts import ChatterboxTTS
         _chatterbox = ChatterboxTTS.from_pretrained(device="cuda")
-    kw = {"exaggeration": exaggeration, "cfg_weight": 0.5}
+    sr = _chatterbox.sr
+    kw = {"exaggeration": exaggeration, "cfg_weight": cfg_weight}
     if ref:
         kw["audio_prompt_path"] = ref
-    wav = _chatterbox.generate(text, **kw)
-    ta.save(out, wav, _chatterbox.sr)
+    pieces = []
+    for i, sentence in enumerate(_sentences(text)):
+        wav = _chatterbox.generate(sentence, **kw).squeeze(0).cpu().numpy()
+        if i:
+            # A breath between sentences: longer after a question or a
+            # full stop than after an exclamation that runs on.
+            pause = 0.22 if sentence_end == "!" else 0.32
+            pieces.append(np.zeros(int(pause * sr), dtype=np.float32))
+        pieces.append(_trim(wav, sr))
+        sentence_end = sentence.rstrip()[-1:]
+    audio = np.concatenate(pieces)
+    # Every cue at one loudness, about -20 dBFS RMS, with no clipping.
+    rms = float(np.sqrt(np.mean(audio ** 2))) or 1.0
+    audio = audio * min(0.1 / rms, 0.98 / float(np.max(np.abs(audio))))
+    with wave.open(out, "wb") as w:   # stdlib, so the venv needs nothing more
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes((audio * 32767).astype("<i2").tobytes())
 
 
 def piper(text, out, model, rate):
@@ -87,7 +134,8 @@ def main():
     ap.add_argument("--voice", default="", help="sapi voice name or kokoro voice id")
     ap.add_argument("--model", default="", help="piper .onnx voice")
     ap.add_argument("--ref", default="", help="chatterbox: WAV of a voice to copy")
-    ap.add_argument("--exaggeration", type=float, default=0.6, help="chatterbox: 0.5 calm .. 0.8 lively")
+    ap.add_argument("--exaggeration", type=float, default=0.5, help="chatterbox: 0.4 calm .. 0.8 lively")
+    ap.add_argument("--cfg-weight", type=float, default=0.35, help="chatterbox: 0.3 slower .. 0.5 faster")
     ap.add_argument("--rate", type=int, default=0, help="-5 slower .. 5 faster")
     ap.add_argument("narration")
     ap.add_argument("voice_dir")
@@ -103,7 +151,7 @@ def main():
             if a.engine == "sapi":
                 sapi(cue["text"], out, a.voice, a.rate)
             elif a.engine == "chatterbox":
-                chatterbox(cue["text"], out, a.ref, a.exaggeration)
+                chatterbox(cue["text"], out, a.ref, a.exaggeration, a.cfg_weight)
             elif a.engine == "kokoro":
                 kokoro(cue["text"], out, a.voice, a.rate)
             else:

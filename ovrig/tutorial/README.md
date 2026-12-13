@@ -12,7 +12,7 @@ You animate a cube. In ovRig that cube is a small rig.
 
 | Path | What it is |
 | --- | --- |
-| `starter/CubeRig.usda` | The cube character: a red 2 x 2 x 2 cube with bevelled edges and two big white oval eyes with black pupils on its front. One control, `Cube`, with avars tx ty tz, rx ry rz, sx sy sz (Blender's Location, Rotation and Scale) and its pivot at the middle of the base. Squash and stretch is its scale |
+| `starter/CubeRig.usda` | The cube character: a red 2 x 2 x 2 cube with bevelled edges and two big white oval eyes with black pupils on its front. One control, `Cube`, with avars tx ty tz, rx ry rz, sx sy sz (location, rotation and scale) and its pivot at the middle of the base. Squash and stretch is its scale |
 | `starter/CubeFirstShot.usda` | Lessons 1 to 3: the cube on a floor with a wall to its right, frames 1 to 250 at 24 fps, no keys |
 | `starter/CubeJumpShot.usda` | Lesson 4, the exercise: the cube on an open floor, frames 0 to 110 (the lesson trims the end to 100) |
 | `storyboards/0*.story` | The four lessons: ovRig script commands, cube and timeline commands, and `say:` narration |
@@ -75,8 +75,14 @@ can be overridden in `calib.txt`.
    ```
    About 4,800 frames of 1600x900 PPM, near 21 GB. Check that each drag
    moved the cube where the narration says before going on.
-4. **Narrate.** `python KIT/tools/narrate.py --engine sapi KIT/build/narration.json KIT/build/voice`
-   (or `--engine kokoro` on the GPU once Kokoro is installed).
+4. **Narrate.** `python KIT/tools/narrate.py --engine chatterbox KIT/build/narration.json KIT/build/voice`
+   on the GPU. Chatterbox reads each sentence as its own take, with short
+   pauses between them, and evens out the loudness. It is unseeded, so a
+   take that comes out wrong is redone by deleting its WAV and running
+   again. Check every cue with Whisper against its text.
+   A `^` in a `say:` line marks the word the steps start on; `assemble.py`
+   starts the voice that much ahead, so the screen does what the voice says
+   as it says it.
 5. **Assemble.** `python KIT/tools/assemble.py --frames D:/ovrig_frames --build KIT/build --voice KIT/build/voice --out KIT/site`
 6. **Page.** `python KIT/tools/make_page.py --build KIT/build --out KIT/site`, then
    republish the slug above with `index.html`, every `*.mp4` and `*.jpg` in `site`.

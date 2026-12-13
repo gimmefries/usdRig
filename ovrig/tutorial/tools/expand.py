@@ -11,8 +11,11 @@ Writes build/course.script, build/track.json and build/narration.json.
 Storyboard lines are ovRig script commands (see ovrig/crates/ovrig-app/src/
 script.rs) plus these directives:
 
-    title: / blender: / summary:   lesson metadata for the page
-    say: TEXT                      a narration cue at the next recorded frame
+    title: / summary:              lesson metadata for the page
+    say: TEXT                      a narration cue at the next recorded frame;
+                                   a ^ before a word starts the steps after
+                                   the cue as that word is spoken (^ at the
+                                   start: with the first word)
     caption: TEXT                  an on-screen caption for about two seconds
     rec on | rec off               save frames from here, or stop
     hold N                         N recorded frames with no input
@@ -58,6 +61,15 @@ Cube and timeline commands, worked out from view:, range: and calib.txt:
     slidekey A B [copy]            middle-drags the key mark at frame A to B
                                    (copy holds Shift, so it copies)
     rangeend N                     drags the playback range's end to frame N
+    glide TARGET [N]               moves the pointer, no button down, to TARGET
+                                   over N frames (default 14), so the video
+                                   points at what the narration names. TARGET
+                                   is X Y or $NAME, cube (the control's wire),
+                                   pivot, ruler F, key F (frame F's key
+                                   mark), range F, or gebar auto|spline|
+                                   linear|flat|step (the graph editor's
+                                   tangent buttons, 54 px apart, from
+                                   GE_LINEAR)
 
 $NAME stands for a point from the calibration file (NAME = x y); a single
 number is read the same way (NAME = x).
@@ -388,6 +400,26 @@ class Course:
             self.run("key l")
             self.run("key l")
 
+    def glide_target(self, words):
+        kind = words[0]
+        rest = words[1:]
+        if kind == "cube":
+            x, y = self.to_screen(*self.wire_point())
+        elif kind == "pivot":
+            x, y = self.pivot_screen()
+        elif kind in ("ruler", "key", "range"):
+            row = {"ruler": "RULER_Y", "key": "LANE_Y", "range": "RANGE_Y"}[kind]
+            x, y = self.frame_x(float(rest.pop(0))), self.num(row)
+        elif kind == "gebar":
+            order = ["auto", "spline", "linear", "flat", "step"]
+            lx, ly = self.points["GE_LINEAR"]
+            dx, _ = self.pixels(54.0 * (order.index(rest.pop(0)) - 2), 0)
+            x, y = lx + dx, ly
+        else:
+            (x, y), rest = self.numbers(words, 2)
+        count = int(rest[0]) if rest and rest[0].isdigit() else 14
+        return x, y, count
+
     # -- commands ------------------------------------------------------
     def pointer(self, phase, x, y, mods):
         self.cursor = [x, y]
@@ -551,6 +583,14 @@ class Course:
             end = self.range_end if self.range_end is not None else self.frames[1]
             self.drag(self.frame_x(end), y, self.frame_x(n), y, 30, [])
             self.range_end = n
+        elif head == "glide":
+            x, y, count = self.glide_target(words[1:])
+            x0, y0 = self.cursor if self.cursor else (0.5, 0.5)
+            for i in range(1, count + 1):
+                t = i / count
+                t = t * t * (3 - 2 * t)   # ease in and out, like a hand
+                self.cursor = [x0 + (x - x0) * t, y0 + (y - y0) * t]
+                self.emit(f"hover {self.fmt(*self.cursor)}")
         elif head == "cubeat":
             self.set_cube(*[float(w) for w in words[1:7]])
         elif head in ("command", "select", "workspace", "type", "report", "probe", "value", "expect", "keep", "resize"):
@@ -569,7 +609,7 @@ class Course:
             line = raw.strip()
             if not line or line.startswith("#"):
                 continue
-            m = re.match(r"(title|blender|summary|say|caption|run|view|range|cube):\s*(.*)$", line)
+            m = re.match(r"(title|summary|say|caption|run|view|range|cube):\s*(.*)$", line)
             if m:
                 kind, text = m.groups()
                 if kind == "run":
@@ -584,7 +624,13 @@ class Course:
                     x, y = [float(v) for v in text.split()][:2]
                     self.set_cube(x, y)
                 elif kind == "say":
-                    cue = {"id": f"{self.seg}_{len(meta['cues']):02d}", "text": text}
+                    cue = {"id": f"{self.seg}_{len(meta['cues']):02d}"}
+                    if "^" in text:
+                        # ^ marks the word the steps start on.
+                        before = len(text[:text.index("^")].split())
+                        text = " ".join(text.replace("^", " ").split())
+                        cue["at"] = round(before / max(1, len(text.split())), 3)
+                    cue["text"] = text
                     meta["cues"].append(cue)
                     self.pending_cues.append(cue["id"])
                 elif kind == "caption":

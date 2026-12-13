@@ -12,41 +12,12 @@ import html
 import json
 import os
 
-MAP = [
-    ("The red cube with eyes", "The cube rig in the starter shot", "Its one control, Cube, has Blender's nine channels: location, rotation and scale on X, Y and Z. The eyes ride along."),
-    ("The cube's origin at its base", "The Cube control's pivot is at the middle of its base", "It turns about its feet and scales from the floor."),
-    ("Squash and stretch: S Z, then S Shift+Z", "R, then drag the X handle for width and the Y handle for height", "The centre box scales all three axes at once; the handles scale one axis each, which is easier to aim."),
-    ("Alt+S: clear scale", "R, then drag the X and Y handles back to 1", "No clear-scale key yet; the drag's readout shows the factor."),
-    ("Transform orientation: Local", "L until the gizmo says Object", "A tilted cube then stretches along its own up."),
-    ("Click the cube to select it", "Click the cube's wire box", "You select the rig's control, which carries the mesh."),
-    ("I: Location, Rotation and Scale", "S: set a key on all nine channels", "No auto keying yet: press S after each pose."),
-    ("G: move", "W, then drag the gizmo's centre square or an arrow", "Q goes back to plain selecting."),
-    ("R: rotate", "E, then drag a ring", "The blue ring turns the cube about Z, facing you from the front. Drag inside the ball, away from the rings, to tumble it, like R R."),
-    ("S: scale", "R, then drag a handle", "S is taken by setting keys."),
-    ("Numpad side and front views", "Alt-drag to orbit; F frames the shot", "No preset views yet."),
-    ("Drag in the timeline to scrub", "Drag along the timeline's top row", ""),
-    ("Space: play and stop", "Space", ""),
-    ("Jump to keyframe buttons", "Comma and full stop", ""),
-    ("Jump to start and end buttons", "Home and End", ""),
-    ("End frame field", "Drag the range bar's right handle", "Within the shot's own frame range."),
-    ("G on a key: change its timing", "Middle-drag its mark in the key lane", "Shift-drag first to move a whole span."),
-    ("Shift+D: duplicate a key to pause", "Shift + middle-drag the key", "It copies the key to where you drop it."),
-    ("Move and key again to replace a key", "The same: move the cube and press S", ""),
-    ("X: delete a key", "Delete in the graph editor", "The timeline has no delete yet."),
-    ("Graph Editor", "G opens it over the viewport; A frames all", "It can also dock on the timeline."),
-    ("Drag handles for a hard stop", "T to Linear on the key, or drag its handle", "B breaks a handle so its sides move on their own."),
-    ("T: Constant, Linear, Bezier", "The graph editor's bar buttons: auto, spline, linear, flat, step", "Step is Constant; auto and spline are Bezier. T only switches between auto and spline."),
-    ("Ctrl+Z, Ctrl+Shift+Z", "Ctrl+Z, Ctrl+Shift+Z", ""),
-]
 MISSING = [
-    ("Auto Keying", "Not in ovRig yet. Set each key with S."),
-    ("Selecting every key to set Constant for blocking", "The graph editor has no select-all for keys yet, so the exercise keeps its blocking keys smooth."),
-    ("Keying one channel, such as Rotation only", "S always keys all nine channels. The graph editor's I key adds a key to one curve."),
-    ("Typing values in the Transform panel", "No panel for typing a control's values yet. Move it with the gizmo."),
-    ("Animating a material", "ovRig has no material editor yet."),
-    ("Adding objects, Bevel and smooth shading", "ovRig doesn't build scenes. The cube comes already bevelled, and the floor and wall come ready-made in the starter shots."),
-    ("Animating the camera", "ovRig's viewport camera isn't a scene camera you can key, so the exercise has no camera move."),
-    ("Render Animation and the Video Sequencer", "Not in ovRig yet. Playblast is planned for a later milestone; this course's videos were captured with ovRig's own script runner."),
+    ("Auto keying", "Set each key with S, after every pose you want to keep."),
+    ("Keying one channel", "S always keys all nine channels. To add a key to one curve, press I in the graph editor."),
+    ("Selecting every key at once", "The graph editor has no select-all for keys yet, so tangents are set one key at a time."),
+    ("Typing a control's values", "There's no panel for typing values yet. Move, turn and scale with the gizmo."),
+    ("Materials, cameras and rendering", "ovRig animates rigs: it has no material editor, no camera you can key and no render to a video file yet. Playblast is planned."),
 ]
 KEYS = [("S", "Set a key"), ("W / E / R", "Move, rotate, scale"), ("Space", "Play and stop"),
         ("Left / Right", "Step a frame"), ("Home / End", "First and last frame"),
@@ -73,7 +44,7 @@ def lesson_html(lesson, video):
   <h2>{esc(lesson.get('title', lesson['id']))}</h2>
   <p class="sum">{esc(lesson.get('summary', ''))}</p>
   <div class="two">
-    <div class="media">{media}<p class="blender"><b>In Blender:</b> {esc(lesson.get('blender', ''))}</p></div>
+    <div class="media">{media}</div>
     <div><h3>Narration</h3><ol class="say">{cues}</ol></div>
   </div>
 </section>"""
@@ -91,7 +62,6 @@ def main():
         videos = {v["id"]: v for v in json.load(open(vpath, encoding="utf-8"))}
     draft = len(videos) < len(lessons)
     nav = "".join(f'<a href="#{esc(l["id"])}">{esc(l.get("title", l["id"]).split(":")[0])}</a>' for l in lessons)
-    rows = "".join(f"<tr><td>{esc(b)}</td><td>{esc(o)}</td><td>{esc(n)}</td></tr>" for b, o, n in MAP)
     missing = "".join(f"<li><b>{esc(b)}.</b> {esc(n)}</li>" for b, n in MISSING)
     keys = "".join(f"<div><kbd>{esc(k)}</kbd><span>{esc(v)}</span></div>" for k, v in KEYS)
     body = "".join(lesson_html(l, videos.get(l["id"])) for l in lessons)
@@ -103,7 +73,7 @@ def main():
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Animate in ovRig: a beginner's course</title>
-<meta name="claude:search" content="A beginner's animation course for ovRig, a standalone USD animation and rigging app. Narrated lessons cover keyframes, the timeline and the graph editor, with a Blender to ovRig shortcut map and a list of what ovRig does not do yet.">
+<meta name="claude:search" content="A beginner's animation course for ovRig, a standalone USD animation and rigging app. Narrated lessons cover keyframes, the timeline and the graph editor, with a list of keys and a list of what ovRig does not do yet.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -129,7 +99,6 @@ section{{padding:44px 0;border-bottom:1px solid var(--line)}}
 video{{width:100%;border-radius:10px;background:#000;display:block}}
 .len{{color:var(--soft);font-size:14px;margin:.4em 0}}
 .todo{{aspect-ratio:16/9;border:2px dashed var(--line);border-radius:10px;display:grid;place-content:center;text-align:center;padding:20px;background:var(--card)}}
-.blender{{background:var(--card);border-left:4px solid var(--hot);padding:10px 14px;border-radius:6px}}
 ol.say{{padding-left:1.3em;margin:0}}ol.say li{{margin:0 0 .7em}}
 table{{width:100%;border-collapse:collapse;background:var(--card);border-radius:10px;overflow:hidden}}
 th,td{{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}}
@@ -144,7 +113,7 @@ footer{{padding:28px 20px 48px;color:var(--soft);font-size:14px}}
 <header><div class="hero">
  <div><h1>Animate in ovRig: a beginner's course</h1>
  <p>Your first animation in ovRig, step by step: keyframes, the timeline, the graph editor and squash and stretch, in {length}.</p>
- <p>You'll animate a little cube character, and squash and stretch it by scaling it. It's a cube rig with one control, Cube, that has the same nine channels as Blender's cube and its pivot at its base.</p>{note}</div>
+ <p>You'll animate a little cube character, and squash and stretch it by scaling it. It's a cube rig with one control, Cube, with nine channels (location, rotation and scale on X, Y and Z) and its pivot at its base.</p>{note}</div>
  <svg class="tl" viewBox="0 0 520 300" role="img" aria-label="A curve through three keys over a timeline">
   <rect x="0" y="0" width="520" height="300" rx="14" fill="#0c3242"/>
   <g stroke="#174a5e">{''.join(f'<line x1="{30+i*46}" y1="30" x2="{30+i*46}" y2="230"/>' for i in range(11))}</g>
@@ -158,17 +127,15 @@ footer{{padding:28px 20px 48px;color:var(--soft);font-size:14px}}
   <text x="460" y="292" fill="#9fbac4" font-size="13" font-family="Inter,sans-serif">100</text>
  </svg>
 </div></header>
-<nav><div class="scroll"><a href="#setup">Setup</a>{nav}<a href="#map">Blender to ovRig</a><a href="#keys">Keys</a><a href="#missing">Not yet in ovRig</a></div></nav>
+<nav><div class="scroll"><a href="#setup">Setup</a>{nav}<a href="#keys">Keys</a><a href="#missing">Not yet in ovRig</a></div></nav>
 <main>
 <section id="setup"><h2>Open the cube shot</h2>
 <p>The course comes with a cube rig and two shots, in the <code>ovrig/tutorial-kit</code> branch of usdRig. From the root of that checkout, open the first shot in ovRig's Animate workspace:</p>
 <p><code>ovrig --layer ovrig/tutorial/starter/CubeFirstShot.usda --workspace animate</code></p>
-<p>It holds the cube on a floor, with a wall for lesson 3, and runs from frame 1 to 250 at 24 frames a second, like a new Blender file. The exercise has its own shot, an open floor for the cube's hops, frames 0 to 110:</p>
+<p>It holds the cube on a floor, with a wall for lesson 3, and runs from frame 1 to 250 at 24 frames a second. The exercise has its own shot, an open floor for the cube's hops, frames 0 to 110:</p>
 <p><code>ovrig --layer ovrig/tutorial/starter/CubeJumpShot.usda --workspace animate</code></p>
-<p>The cube rig is <code>CubeRig.usda</code>: a red 2 by 2 by 2 cube, the size of Blender's default cube, with bevelled edges and two big oval eyes on its front. Its one control, Cube, carries the body and the eyes. Its pivot is the middle of the cube's base, so it turns about its feet and squashes and stretches from the floor when you scale it.</p></section>
+<p>The cube rig is <code>CubeRig.usda</code>: a red 2 by 2 by 2 cube with bevelled edges and two big oval eyes on its front. Its one control, Cube, carries the body and the eyes. Its pivot is the middle of the cube's base, so it turns about its feet and squashes and stretches from the floor when you scale it.</p></section>
 {body}
-<section id="map"><h2>Blender to ovRig</h2>
-<table class="stack"><thead><tr><th>In Blender</th><th>In ovRig</th><th>Note</th></tr></thead><tbody>{rows}</tbody></table></section>
 <section id="keys"><h2>The keys you used</h2><div class="keys">{keys}</div></section>
 <section id="missing"><h2>Not yet in ovRig</h2><ul class="miss">{missing}</ul></section>
 </main>

@@ -4,20 +4,19 @@
     The beginner course's cube character: a red cube with bevelled edges
     and two big white oval eyes with black pupils on its front.
 
-    One control, Cube, is the cube itself, like the Blender cube object:
-    nine channels, tx ty tz (Location), rx ry rz (Rotation, degrees, XYZ
-    order like Blender's default) and sx sy sz (Scale). Its pivot is at the
+    One control, Cube, is the cube itself, with nine channels: tx ty tz
+    (location), rx ry rz (rotation, degrees, XYZ order) and sx sy sz
+    (scale). Its pivot is at the
     middle of the cube's base, so the
     cube turns about its base and scales from the floor. Squash and stretch
     is done by scaling the cube itself: sy down
     and sx, sz up to squash, the other way to stretch. The scale is in the
-    cube's own axes, so a tilted cube stretches along its own up, like
-    Blender's local Z. Matrix movers carry the body and the eyes with it.
+    cube's own axes, so a tilted cube stretches along its own up. Matrix movers carry the body and the eyes with it.
 
     The wire box is drawn around the body (guide:offset lifts it one unit
     from the pivot), and it squashes and stretches with the cube.
 
-    Units follow Blender's default cube: 2 units on a side. The cube stands
+    The cube is 2 units on a side. The cube stands
     on the ground with its base at y = 0 (Y up), and the eyes are on its
     front (+Z) face.
     """

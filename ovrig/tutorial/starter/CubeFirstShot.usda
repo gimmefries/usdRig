@@ -3,7 +3,7 @@
     """
     Lessons 1 to 4 of the ovRig beginner course: the cube character on a floor, with
     a wall to its right for the graph editor's hard stop. Frames 1 to 250
-    at 24 per second, Blender's defaults. Open it from the repository root:
+    at 24 per second. Open it from the repository root:
 
         ovrig --layer ovrig/tutorial/starter/CubeFirstShot.usda
     """
