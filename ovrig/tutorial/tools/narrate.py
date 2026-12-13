@@ -20,6 +20,9 @@ chatterbox  Resemble AI's Chatterbox on the GPU (pip package `chatterbox-tts`,
         Not seeded, so deleting a WAV and running again gives a new take.
 piper   the Piper command line with a downloaded .onnx voice.
 
+Words the voice gets wrong are respelled for it in SAY_AS (the narration
+text and the page keep the real spelling): ovRig is said "O V rig".
+
 Writes VOICE_DIR/<cue id>.wav for every cue, skipping files already there,
 so editing one line and running again redoes only that line (delete its WAV).
 """
@@ -28,6 +31,17 @@ import json
 import os
 import re
 import subprocess
+
+# How to say a word, for the voice only: pattern, then what to read out.
+SAY_AS = [
+    (r"\bovRig\b", "Oh Vee rig"),
+]
+
+
+def spoken(text):
+    for pattern, say in SAY_AS:
+        text = re.sub(pattern, say, text)
+    return text
 import sys
 import tempfile
 import wave
@@ -147,15 +161,16 @@ def main():
             out = os.path.join(a.voice_dir, cue["id"] + ".wav")
             if os.path.exists(out):
                 continue
-            print(cue["id"], cue["text"][:60])
+            text = spoken(cue["text"])
+            print(cue["id"], text[:60])
             if a.engine == "sapi":
-                sapi(cue["text"], out, a.voice, a.rate)
+                sapi(text, out, a.voice, a.rate)
             elif a.engine == "chatterbox":
-                chatterbox(cue["text"], out, a.ref, a.exaggeration, a.cfg_weight)
+                chatterbox(text, out, a.ref, a.exaggeration, a.cfg_weight)
             elif a.engine == "kokoro":
-                kokoro(cue["text"], out, a.voice, a.rate)
+                kokoro(text, out, a.voice, a.rate)
             else:
-                piper(cue["text"], out, a.model, a.rate)
+                piper(text, out, a.model, a.rate)
 
 
 if __name__ == "__main__":

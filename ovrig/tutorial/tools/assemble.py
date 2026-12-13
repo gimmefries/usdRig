@@ -192,7 +192,13 @@ def main():
         if a.only and seg != a.only:
             continue
         done.append(lesson(seg, frames, metas[seg], a))
-    json.dump(done, open(os.path.join(a.out, "lessons.json"), "w", encoding="utf-8"), indent=1)
+    # With --only, keep the other lessons already listed.
+    listed = os.path.join(a.out, "lessons.json")
+    if a.only and os.path.exists(listed):
+        redone = {d["id"]: d for d in done}
+        done = [redone.pop(d["id"], d) for d in json.load(open(listed, encoding="utf-8"))]
+        done += list(redone.values())
+    json.dump(done, open(listed, "w", encoding="utf-8"), indent=1)
 
 
 if __name__ == "__main__":
