@@ -148,6 +148,7 @@ class GizmoController(QtCore.QObject):
         view = StageView(usdviewApi)
         self._view = view
         self._viewDestroyed = False
+        self._switchingLimbs = False
         self._connections = []
         self._controlPicking = self.overlay = self.statusBar = self.toolbar = None
         self._releaseHover = None
@@ -1396,10 +1397,13 @@ class GizmoController(QtCore.QObject):
         self._hover = None
         if self._ClearEditFrame():
             self._frame = self.usdviewApi.frame
-        # Selecting a control of the half a limb is not driving with
-        # switches the limb to it, matched; _SwitchPresentedLimbs
-        # refreshes nothing itself, so the one refresh below covers both.
-        self._SwitchPresentedLimbs()
+        # Selecting the half a limb is not driving with switches to it, matched;
+        # its commit notice must not re-resolve: the refresh below covers both.
+        self._switchingLimbs = True
+        try:
+            self._SwitchPresentedLimbs()
+        finally:
+            self._switchingLimbs = False
         self.RefreshTarget()
 
     def _onFrameChanged(self, frame):
@@ -1475,6 +1479,8 @@ class GizmoController(QtCore.QObject):
             self._solverPosed.InvalidateResynced(resynced)
         if changed:
             self._solverPosed.InvalidateChanged(changed)
+        if getattr(self, "_switchingLimbs", False):
+            return
         # A missing target may be exactly what this notice creates, and a
         # SELECTION that no longer matches needs the full re-resolve --
         # compared as the whole set, not just the focus prim, because a
@@ -1532,6 +1538,9 @@ class GizmoController(QtCore.QObject):
             # it returns: a plain selection click is the commonest way
             # into this and it claims nothing.
             self._DropTypingFocus()
+            if self._HoverPickerOwns(event):
+                # Qt runs this filter first: a marquee would eat its drag.
+                return False
             return self._OnPress(event)
         if kind == QtCore.QEvent.MouseMove:
             return self._OnMove(event)
@@ -1746,6 +1755,14 @@ class GizmoController(QtCore.QObject):
             controller = touchPoseUI.TouchPoseController.ForApi(
                 self.usdviewApi)
             return controller is not None and bool(controller.active)
+        except Exception:
+            return False
+
+    def _HoverPickerOwns(self, event):
+        """True when this session's hover picker takes `event`, a press."""
+        try:
+            import pickerHoverUI
+            return bool(pickerHoverUI.Owns(event, self.usdviewApi))
         except Exception:
             return False
 

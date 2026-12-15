@@ -264,6 +264,21 @@ def _PreviewModule():
         return None
 
 
+def HoverPickerOwns(event, usdviewApi=None):
+    """True when `usdviewApi`'s session's hover picker takes this mouse
+    press (a button, a tab handle or the opacity knob is under it) or is
+    mid-drag. READ-ONLY, through pickerHoverUI.Owns; any failure answers
+    False."""
+    try:
+        import pickerHoverUI
+    except Exception:
+        return False
+    try:
+        return bool(pickerHoverUI.Owns(event, usdviewApi))
+    except Exception:
+        return False
+
+
 def GizmoOwns(x, y, ratio=1.0, usdviewApi=None):
     """True when `usdviewApi`'s session's viewport gizmo (without an api:
     the current session's) would take a press at this pixel.
@@ -480,6 +495,7 @@ class TouchPoseController(QtCore.QObject,
         self._opacity = HIGHLIGHT_OPACITY
         self._error = None
         self._hover = None
+        self._occluders = None
         self._lead = None
         self._consumedPress = False
         self._guarding = False
@@ -671,6 +687,9 @@ class TouchPoseController(QtCore.QObject,
             highlight.Enable(False)
         for model in self._models:
             model.Close()
+        for occluder in self._occluders or []:
+            occluder.Close()
+        self._occluders = None
         self._highlights = []
         self._models = []
         self._highlight = None
@@ -1049,7 +1068,57 @@ class TouchPoseController(QtCore.QObject,
                 best, bestFace, bestT = model, face, t
         if best is None:
             return None, None, -1
+        if self._Hidden(ray, bestT):
+            return None, None, -1
         return best, best.RegionOfFace(bestFace), bestFace
+
+    def _Hidden(self, ray, t):
+        """True when a mesh without touch regions -- a prop, hair, a hand
+        held up to the face -- is in front of the skin `t` along `ray`:
+        what is behind it is not what the cursor is on. Cast on the CPU
+        against the pose the viewport draws, like the touch meshes."""
+        time = None
+        for occluder in self._Occluders():
+            if time is None:
+                time = self._Time()
+            try:
+                occluder.SyncPose(time)
+                face, hit = occluder.Cast(ray[0], ray[1])
+            except Exception:
+                continue
+            if face >= 0 and hit < t:
+                return True
+        return False
+
+    def _Occluders(self):
+        """Every drawn mesh on the stage that has no touch regions, opened
+        once per load."""
+        if self._occluders is not None:
+            return self._occluders
+        self._occluders = []
+        stage = self._Stage()
+        if stage is None:
+            return self._occluders
+        from pxr import UsdGeom
+        import touchPoseNative
+        touched = set(str(model.mesh_path) for model in self._models)
+        time = self._Time()
+        for prim in stage.Traverse():
+            if not prim.IsA(UsdGeom.Mesh) or str(prim.GetPath()) in touched:
+                continue
+            imageable = UsdGeom.Imageable(prim)
+            if imageable.ComputeVisibility(time) == UsdGeom.Tokens.invisible:
+                continue
+            if imageable.ComputePurpose() == UsdGeom.Tokens.guide:
+                continue
+            try:
+                mesh = touchPoseNative.NativeMesh.FromStage(
+                    stage, prim.GetPath())
+                mesh.SyncPose(time, force=True)
+            except Exception:
+                continue
+            self._occluders.append(mesh)
+        return self._occluders
 
     # -- painting --------------------------------------------------------
 
@@ -1771,6 +1840,12 @@ class TouchPoseController(QtCore.QObject,
             if modifiers & QtCore.Qt.AltModifier:
                 return False
             if event.button() != QtCore.Qt.LeftButton:
+                return False
+            # THE HOVER PICKER WINS over everything: it is drawn on top,
+            # and a marquee armed under it would eat its drag (moving a
+            # tab, fading it).
+            if HoverPickerOwns(event, self._api):
+                self._consumedPress = False
                 return False
             x, y = self._Position(event)
             # THE GIZMO WINS. Checked before anything else is done, so a
