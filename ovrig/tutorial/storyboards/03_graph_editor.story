@@ -31,10 +31,10 @@ glide gebar flat 8
 hold 4
 glide gebar step 8
 hold 6
-say: ^Press T, and the key flips between auto and spline. Watch the curve change.
-key t
+say: ^Press 2, and the key turns spline; 1 makes it auto again. Watch the curve change.
+key 2
 hold 15
-key t
+key 1
 hold 15
 say: Right now the cube slows down just before it touches the wall. For a hard stop, it should hit at full speed. So ^click Linear.
 click $GE_LINEAR
