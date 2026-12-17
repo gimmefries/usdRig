@@ -83,10 +83,11 @@ with held knots. Three float math movers per mesh, a blend that takes the enum, 
 curve that is one around the mesh's number and a clamp to zero and one, write its `rigExec:visible`, and
 each mesh's matrix mover follows it.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\driven_visibility.usda
+```sh
+usdview docs/examples/driven_visibility.usda
 ```
 
 ## Tips

@@ -218,10 +218,11 @@ leg folds, the stifle taking more of the bend than the hock under a bias of
 it, just short of straight. The pole in front of the stifle keeps the fold
 in the plane of the cards.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\spring_ik.usda
+```sh
+usdview docs/examples/spring_ik.usda
 ```
 
 Re-render the GIF above with:
