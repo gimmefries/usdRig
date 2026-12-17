@@ -60,6 +60,8 @@
 #include <set>
 #include <string>
 #include <type_traits>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -128,6 +130,9 @@ TF_DEFINE_PRIVATE_TOKENS(
     ((inputsRoll, SchemaAttrText::inputsRoll))
     ((inputsMinLengthRatio, SchemaAttrText::inputsMinLengthRatio))
     ((inputsTwistTurns, SchemaAttrText::inputsTwistTurns))
+    ((inputsBias, SchemaAttrText::inputsBias))
+    ((inputsBendWeights, SchemaAttrText::inputsBendWeights))
+    ((inputsMaxReach, SchemaAttrText::inputsMaxReach))
     ((inputsEnabled, SchemaAttrText::inputsEnabled))
     ((inputsDefaultWeight, SchemaAttrText::inputsDefaultWeight))
     ((inputsSourceWeights, SchemaAttrText::inputsSourceWeights))
@@ -503,6 +508,39 @@ RigExecBakedBuildWalk(RigExecBakedBuildContext *ctx,
                 s.ikRests, s.ikSpace.constant, s.upperOffset.constant,
                 s.lowerOffset.constant, &s.ikParams.upperLength,
                 &s.ikParams.lowerLength);
+        } else if (s.type == SchemaTypeName::RigExecSpringIk) {
+            const auto r = targets(prim, _tokens->rigExecRootControl);
+            const auto e = targets(prim, _tokens->rigExecEffectorControl);
+            const auto p = targets(prim, _tokens->rigExecPoleControl);
+            s.root = r.empty() ? -1 : providerSlot(r[0]);
+            s.end = e.empty() ? -1 : providerSlot(e[0]);
+            s.pole = p.empty() ? -1 : providerSlot(p[0]);
+            if (s.root < 0 || s.end < 0 || s.pole < 0)
+                degenerate("spring IK needs root, effector and pole "
+                           "controls that are pose providers");
+            // The bone lengths and the rest angles are MEASURED from the
+            // rests of the joints this solver binds, in list order, so it
+            // has to bind the whole chain.
+            if (restRefs.size() < 4)
+                degenerate("spring IK joints do not bind the four joints or "
+                           "more of its chain");
+            s.ikSpace =
+                bind(prim, _tokens->rigExecSpaceMatrix, GfMatrix4d(1.0));
+            const auto sp = targets(prim, _tokens->rigExecSpace);
+            s.spaceSlot = sp.empty() ? -1 : providerSlot(sp[0]);
+            if (s.spaceSlot >= 0) {
+                s.spaceRest = B.restPts[foldRest(s.spaceSlot)];
+            }
+            s.springBias = bind(prim, _tokens->inputsBias, 0.5f);
+            s.springMaxReach = bind(prim, _tokens->inputsMaxReach, 1.0f);
+            s.limbTwist = bind(prim, _tokens->inputsTwist, 0.0f);
+            // Who shares the bend is structure, read once and folded, as a
+            // twist distribution's weights.
+            VtFloatArray bendWeights;
+            fold(prim, _tokens->inputsBendWeights);
+            readFact(solverPath.AppendProperty(_tokens->inputsBendWeights),
+                     UsdTimeCode::Default(), &bendWeights);
+            s.springBendWeights.assign(bendWeights.begin(), bendWeights.end());
         } else if (s.type == SchemaTypeName::RigExecBlendPointFrames) {
             // Aggregate inputs bind after every solver descriptor exists.
             // Missing inputs retain the kernel's null-input behavior.
@@ -1923,7 +1961,7 @@ BindPoseVersions(RigExecBakedProgramImpl *program)
     // All writes are indexed before ordinary data-flow inputs are bound.
     // A dependency can name a later authored writer; scheduling never changes
     // the positional carry versions or the producer selected here.
-    std::set<uint32_t> refreshedBase, refreshedFin;
+    std::unordered_set<uint32_t> refreshedBase, refreshedFin;
     for (const auto &refresh : B.providerRefreshes) {
         refreshedBase.insert(refresh.baseWrite);
         refreshedFin.insert(refresh.finWrite);
@@ -1932,41 +1970,67 @@ BindPoseVersions(RigExecBakedProgramImpl *program)
             refreshedFin.insert(carry.finWrite);
         }
     }
+    // Every version a commit writes, by slot, in walk order and inside a
+    // commit in write-back order.
+    struct SlotWrite {
+        size_t walk;
+        uint32_t version;
+    };
+    std::vector<std::vector<SlotWrite>> finWriters(n), baseWriters(n);
+    // The commits each solver or constraint path runs in.
+    std::unordered_map<SdfPath, std::vector<size_t>, SdfPath::Hash> walksOf;
+    for (size_t w = 0; w < B.walkSteps.size(); ++w) {
+        const auto &walk = B.walkSteps[w];
+        const auto &commit = B.commits[w];
+        for (size_t k = 0; k < commit.slots.size(); ++k) {
+            const size_t slot = size_t(commit.slots[k]);
+            finWriters[slot].push_back({w, commit.slotWrites[k]});
+            if (commit.solverOutput)
+                baseWriters[slot].push_back({w, commit.slotBaseWrites[k]});
+        }
+        for (size_t k = 0; k < commit.propagate.size(); ++k) {
+            const size_t slot = size_t(commit.propagate[k].first);
+            finWriters[slot].push_back({w, commit.descendantWrites[k]});
+            if (commit.solverOutput)
+                baseWriters[slot].push_back(
+                    {w, commit.descendantBaseWrites[k]});
+        }
+        if (walk.solverBatch)
+            for (const int si : walk.batchSolvers)
+                walksOf[B.solvers[size_t(si)].path].push_back(w);
+        else
+            walksOf[B.constraints[size_t(walk.index)].path].push_back(w);
+    }
+    // The commits a reader depends on, found once per reader.
+    std::unordered_map<SdfPath, std::unordered_set<size_t>, SdfPath::Hash>
+        readerWalks;
+    const auto walksRead = [&](const SdfPath &reader) -> const auto & {
+        const auto entry = readerWalks.try_emplace(reader);
+        if (entry.second) {
+            const auto dependencies = B.poseDependencyPaths.find(reader);
+            if (dependencies != B.poseDependencyPaths.end())
+                for (const SdfPath &path : dependencies->second) {
+                    const auto walks = walksOf.find(path);
+                    if (walks != walksOf.end())
+                        entry.first->second.insert(walks->second.begin(),
+                                                   walks->second.end());
+                }
+        }
+        return entry.first->second;
+    };
     const auto selected = [&](const SdfPath &reader, int slot,
                               uint32_t positional, bool base = false) {
         if (slot < 0 || size_t(slot) >= n)
             return positional;
         if ((base ? refreshedBase : refreshedFin).count(positional))
             return positional;
-        const auto dependencies = B.poseDependencyPaths.find(reader);
-        if (dependencies == B.poseDependencyPaths.end())
-            return positional;
-        uint32_t value = positional;
-        for (size_t w = 0; w < B.walkSteps.size(); ++w) {
-            const auto &walk = B.walkSteps[w];
-            const auto &commit = B.commits[w];
-            bool reads = false;
-            if (walk.solverBatch)
-                for (const int si : walk.batchSolvers)
-                    reads = reads || dependencies->second.count(
-                                         B.solvers[size_t(si)].path);
-            else
-                reads = dependencies->second.count(
-                    B.constraints[size_t(walk.index)].path);
-            if (!reads || (base && !commit.solverOutput))
-                continue;
-            const auto &writes =
-                base ? commit.slotBaseWrites : commit.slotWrites;
-            for (size_t k = 0; k < commit.slots.size(); ++k)
-                if (commit.slots[k] == slot && k < writes.size())
-                    value = writes[k];
-            const auto &descendants =
-                base ? commit.descendantBaseWrites : commit.descendantWrites;
-            for (size_t k = 0; k < commit.propagate.size(); ++k)
-                if (commit.propagate[k].first == slot && k < descendants.size())
-                    value = descendants[k];
-        }
-        return value;
+        const auto &walks = walksRead(reader);
+        const auto &writers = (base ? baseWriters : finWriters)[size_t(slot)];
+        const auto last = std::find_if(writers.rbegin(), writers.rend(),
+                                       [&walks](const SlotWrite &write) {
+                                           return walks.count(write.walk);
+                                       });
+        return last == writers.rend() ? positional : last->version;
     };
     for (auto &input : B.providerFrameInputs)
         input.version =
@@ -3197,6 +3261,8 @@ NoteSolverInputs(const RigExecBakedProgramImpl::Solver &solver,
     NoteInput(solver.lowerScale, sink);
     NoteInput(solver.softDistance, sink);
     NoteInput(solver.limbTwist, sink);
+    NoteInput(solver.springBias, sink);
+    NoteInput(solver.springMaxReach, sink);
     NoteInput(solver.blendWeight, sink);
     NoteInput(solver.preserveVolume, sink);
     NoteInput(solver.midFollowWeight, sink);

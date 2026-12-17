@@ -128,6 +128,11 @@ struct RigExecPublishedPrim {
     /// animated maps' values (RigExecAnimatedMaps), by primvar name.
     std::map<TfToken, float> shaderFloats;
 
+    /// The rig's say on this prim's visibility (rigExec:visible, zero
+    /// hides): false hides it, true leaves the upstream visibility standing.
+    bool hasVisible = false;
+    bool visible = true;
+
     bool hasPoints = false;
     VtVec3fArray points;
 
@@ -211,6 +216,10 @@ struct RigExecPublishedPrim {
     /// same guide:displayColor / guide:displayOpacity attributes, and a
     /// prim never carries both payloads (a control is not a joint).
     bool hasControlGuide = false;
+    /// The guide's opacity is an unconnected zero: the payload is published
+    /// and its child synthesized only while a viewer shows the control
+    /// (RigExecResultsSceneIndex::SetShownGuides).
+    bool controlGuideHidden = false;
     /// The evaluated control or final joint matrix for manipulators and pose
     /// readers, before guide rigidization/scaling, even when guides are hidden.
     bool hasControlFrame = false;
@@ -443,6 +452,9 @@ enum RigExecPublishedChange : uint16_t {
     /// unchanged. Always reported with RigExecChangeGuideXform: a cone
     /// needs its height and transform refreshed, a sphere its transform.
     RigExecChangeGuideLengths = 1 << 12,
+
+    /// The rig showed or hid the prim (RigExecPublishedPrim::visible).
+    RigExecChangeVisibility = 1 << 13,
 };
 
 struct RigExecPublishedDirty {
@@ -617,6 +629,7 @@ private:
             before->hasGuides != after.hasGuides ||
             before->guideFrames.size() != after.guideFrames.size() ||
             before->hasControlGuide != after.hasControlGuide ||
+            before->controlGuideHidden != after.controlGuideHidden ||
             before->hasControlFrame != after.hasControlFrame ||
             before->hasVolumeGuideFrame != after.hasVolumeGuideFrame ||
             // The overlay begins or ends owning a displayColor primvar,
@@ -629,6 +642,7 @@ private:
             before->targetLocalShaderMatrices !=
                 after.targetLocalShaderMatrices ||
             before->shaderFloats.size() != after.shaderFloats.size() ||
+            before->hasVisible != after.hasVisible ||
             before->hasWeightOverlay != after.hasWeightOverlay ||
             before->hasVolumeGuides != after.hasVolumeGuides ||
             before->volumeGuides.size() != after.volumeGuides.size()) {
@@ -673,6 +687,9 @@ private:
         if (before->shaderMatrices != after.shaderMatrices ||
             before->shaderFloats != after.shaderFloats) {
             changes |= RigExecChangeShaderMatrix;
+        }
+        if (before->visible != after.visible) {
+            changes |= RigExecChangeVisibility;
         }
         if (after.hasControlFrame &&
             before->controlFrame != after.controlFrame) {

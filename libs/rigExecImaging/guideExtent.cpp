@@ -620,7 +620,8 @@ _ComputeRigExecGuideExtent(const PXR_NS::UsdGeomBoundable &boundable,
             context ? context->GetStore()->Get() : nullptr) {
         if (snapshot->Describes(prim.GetStage(), time)) {
             found = _AccumulateSubtreeGuideBounds(
-                *snapshot, prim.GetPath(), _ResolvedPurpose(prim), &range);
+                *snapshot, prim.GetPath(), _ResolvedPurpose(prim), &range,
+                context->GetShownGuides());
             if (found) {
                 range =
                     _AssetSpaceToLocal(prim, snapshot->assetRoot, time, range);
@@ -681,6 +682,7 @@ TF_REGISTRY_FUNCTION(UsdGeomBoundable)
                              rigExec::SchemaTypeName::RigExecClothConstraintSet,
                              rigExec::SchemaTypeName::RigExecFkChain,
                              rigExec::SchemaTypeName::RigExecTwoBoneIk,
+                             rigExec::SchemaTypeName::RigExecSpringIk,
                              rigExec::SchemaTypeName::RigExecBlendPointFrames,
                              rigExec::SchemaTypeName::RigExecTwistDistribution,
                              rigExec::SchemaTypeName::RigExecRibbon,

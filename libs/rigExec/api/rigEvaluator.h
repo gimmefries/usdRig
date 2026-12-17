@@ -301,7 +301,8 @@ enum class RigExecNoticeDisposition {
     /// A value edit the capture index missed and the program could not
     /// route: the program is still right about its structure and its stamp
     /// was bumped, so the next generation runs everything once. Retire
-    /// affected clusters and re-resolve.
+    /// affected clusters and re-resolve. Avars the bake captured that the
+    /// same notice gives a value are patched with it.
     StampBumped,
     /// Value edits routed without a stamp bump (RigExecBakedProgram::
     /// ApplyValueEdits): the per-frame inputs they reached re-run their
@@ -561,8 +562,9 @@ public:
     /// in this compiled rig (a float math mover's target), sorted: imaging
     /// and .rigexec playback publish exactly these as constant float
     /// primvars on their prims (RigExecIsScalarPrimvarTarget). A float
-    /// chain on any other property (a dial) publishes nothing. Built once
-    /// per compile; the names omit `primvars:` and run parallel.
+    /// chain on any other property (a dial) publishes nothing. A prim's
+    /// `rigExec:visible` is listed too, and publishes as its visibility.
+    /// Built once per compile; the names omit `primvars:` and run parallel.
     const std::vector<SdfPath> &GetScalarPrimvarTargets() const
     {
         return _scalarPrimvarTargets;
@@ -753,7 +755,8 @@ public:
     /// patchable avar default values, Stale when it hits the capture
     /// index, Edited (plus the property paths the program reads, in
     /// \p patchedPaths) when every value it carries can be routed,
-    /// StampBumped for any other value edit, None when no program stands.
+    /// StampBumped for any other value edit, and for one whose only captured
+    /// paths are patchable avars, None when no program stands.
     /// The notice handler branches on this same classification, so the
     /// query and the mutation can never disagree.
     RigExecNoticeDisposition ClassifyNoticeDisposition(
@@ -953,7 +956,7 @@ private:
     /// failure has to drop it, and rebuilds at its tail.
     void _RebuildBakedProgram(
         std::unique_ptr<RigExecBakedProgram> outgoing = nullptr,
-        const RigExecSceneDescriptors *scene = nullptr,
+        const std::shared_ptr<const RigExecSceneDescriptors> &scene = nullptr,
         const UsdStageWeakPtr &sceneStage = UsdStageWeakPtr(),
         uint64_t sceneSerial = 0);
 
@@ -1927,9 +1930,9 @@ size_t RigExecConstraintHandlerTotal();
 bool RigExecConstraintUsesRotationOrder(const TfToken &schemaType);
 
 /// Whether a property chain on \p target, whose attribute holds \p valueType,
-/// publishes as a constant float primvar: a float or double `primvars:<name>`
-/// property. Compile and the .rigexec export (File.scalar_primvar_chains)
-/// apply it.
+/// publishes as a constant float primvar, a float or double `primvars:<name>`
+/// property, or as its prim's visibility, `rigExec:visible`. Compile and the
+/// .rigexec export (File.scalar_primvar_chains) apply it.
 bool RigExecIsScalarPrimvarTarget(const SdfPath &target,
                                   const SdfValueTypeName &valueType);
 

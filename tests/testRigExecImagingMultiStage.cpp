@@ -938,6 +938,20 @@ TestMultiStage(const std::string &examplesDir)
         CHECK(RigExecImaging_SetWeightOverlayForStage(a->id, "not a path") !=
               0);
     }
+    // The shown guides: a viewer state of A alone, which evaluates nothing;
+    // a malformed path changes nothing.
+    {
+        const long long genA = RigExecImaging_GetGenerationForStage(a->id);
+        const SdfPathSet target{SdfPath(kTrackTarget)};
+        CHECK(RigExecImaging_SetShownGuidesForStage(a->id, kTrackTarget) == 0);
+        CHECK(_ContextOf(a->stage)->GetShownGuides() == target);
+        CHECK(_ContextOf(b->stage)->GetShownGuides().empty());
+        CHECK(RigExecImaging_SetShownGuidesForStage(a->id, "not a path") != 0);
+        CHECK(_ContextOf(a->stage)->GetShownGuides() == target);
+        CHECK(RigExecImaging_SetShownGuidesForStage(a->id, nullptr) == 0);
+        CHECK(_ContextOf(a->stage)->GetShownGuides().empty());
+        CHECK(RigExecImaging_GetGenerationForStage(a->id) == genA);
+    }
     // Frame states and cache clears stay on their stage. (The example rigs
     // carry no baked program, so they never warm in the background; the
     // warming counters are pinned per stage in (k), on rigs that do.) Both
@@ -969,6 +983,7 @@ TestMultiStage(const std::string &examplesDir)
         // A's triggers, warm range and clear leave B alone.
         CHECK(RigExecImaging_OnEditCommittedForStage(a->id) == 0);
         CHECK(RigExecImaging_OnIdleForStage(a->id) == 0);
+        CHECK(RigExecImaging_OnPlaybackAdvancedForStage(a->id) == 0);
         const double range[3] = {1030.0, 1031.0, 1032.0};
         CHECK(RigExecImaging_WarmRangeForStage(a->id, kTurretRig, range, 3) ==
               0);
@@ -1048,6 +1063,7 @@ TestMultiStage(const std::string &examplesDir)
     CHECK(_ContextOf(a->stage)->MutableSchedulerProfiler() == nullptr);
     CHECK(_ContextOf(b->stage)->MutableSchedulerProfiler() != nullptr);
     CHECK(RigExecImaging_OnIdleForStage(a->id) == 1);
+    CHECK(RigExecImaging_OnPlaybackAdvancedForStage(a->id) == 1);
     CHECK(RigExecImaging_OnEditCommittedForStage(a->id) == 1);
     CHECK(RigExecImaging_IsActiveForStage(b->id) == 1);
     CHECK(RigExecImaging_IsActiveForStage(c->id) == 1);

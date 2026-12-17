@@ -698,11 +698,11 @@ struct RigExecBakedWalk {
     };
     Flavour flavour = Flavour::Absent;
     RigExecBakedHeadValueType type = RigExecBakedHeadValueType::Float;
-    /// The hops read as `type`, in walk order. A float walk that meets a
-    /// double hop ends `hops` there (that hop still answers a float overlay
-    /// first) and goes on in `doubleHops`, GetAttribute's double recursion
-    /// from that hop with its own cycle guard; a float walk whose head is a
-    /// double has only `doubleHops`.
+    /// The hops read as `type`, in walk order. A float or bool walk that
+    /// meets a double hop ends `hops` there (that hop still answers an
+    /// overlay of the walk's own type first) and goes on in `doubleHops`,
+    /// GetAttribute's double recursion from that hop with its own cycle
+    /// guard; one whose head is a double has only `doubleHops`.
     std::vector<RigExecBakedWalkHop> hops, doubleHops;
 };
 
@@ -1636,6 +1636,9 @@ struct RigExecBakedSolver : RigExecSolverRecord {
     RigExecBakedInput<double> bend, upperOffset, lowerOffset;
     RigExecBakedInput<float> stretch, softness, pin, softDistance, limbTwist;
     RigExecBakedInput<double> upperScale, lowerScale;
+    // SpringIk. Its root, effector and pole ride on `root`, `end` and
+    // `pole`, and the rests of its joints, four or more, are the joint rests.
+    RigExecBakedInput<float> springBias, springMaxReach;
     /// rigExec:spaceMatrix: an explicit factor, composed after the
     /// space prim below.
     RigExecBakedInput<GfMatrix4d> ikSpace;

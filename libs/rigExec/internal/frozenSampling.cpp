@@ -2,12 +2,15 @@
 
 #include "rigExecSchema/schemaNames.h"
 #include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/internal/frameCacheSparsity.h"
 #include "rigExec/internal/frozenContextInternal.h"
 #include "rigExec/internal/oracleDispatch.h"
+#include "rigExec/internal/parallel.h"
 #include "rigExec/api/frameCache.h"
 #include "rigExec/api/moverRegistry.h"
 #include "rigExecMath/geometryKernels.h"
 #include "pxr/base/tf/diagnostic.h"
+#include "pxr/base/work/loops.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -95,8 +98,20 @@ struct RigExecFrozenSamplerMemo {
     /// its activation and dense points. The pinned route serves them; the
     /// burst route keeps its own maps.
     std::vector<std::vector<std::vector<HeldChannel>>> blend;
+    /// What each group of bindings (a ladder, a constraint ...) samples with
+    /// no override and no upstream value standing, in sampling order, as the
+    /// first such pass under this state found it: its `samples` entries in
+    /// groupEntries, or perFrame where one of its reads is its own.
+    struct HeldGroup {
+        size_t begin = 0, end = 0;
+        bool perFrame = true;
+    };
+    std::vector<HeldGroup> groups;
+    std::vector<int32_t> groupEntries;
     /// Recorded digest orders, most recently used first.
     std::array<std::shared_ptr<const RigExecFrameDigestOrder>, 4> orders;
+    /// The last vector's static marks (RigExecFrameInputs::staticEntries).
+    std::shared_ptr<const std::vector<int32_t>> staticEntries;
 };
 
 using namespace frozenDetail;
@@ -272,6 +287,59 @@ _SampleThroughMemo(const RigExecFrozenSamplerMemo &memo, int32_t entry,
     }
 }
 
+// Samples group \p index of the bindings (RigExecFrozenSamplerMemo::groups),
+// which \p read samples binding by binding. With no flag standing (\p plain)
+// a group whose samples are all table entries is served as those entries,
+// without visiting its bindings. Owning thread.
+template <class Read>
+void
+_SampleHeldGroup(RigExecFrozenSamplerMemo *memo, size_t index, bool plain,
+                 RigExecFrameInputs *out, Read &&read)
+{
+    if (!plain) {
+        read(out);
+        return;
+    }
+    if (index < memo->groups.size()) {
+        const RigExecFrozenSamplerMemo::HeldGroup &group = memo->groups[index];
+        if (group.perFrame) {
+            read(out);
+            return;
+        }
+        const size_t first = out->values.size();
+        for (size_t k = group.begin; k < group.end; ++k) {
+            out->values.push_back(
+                memo->samples->samples[size_t(memo->groupEntries[k])]);
+        }
+        if (memo->verify) {
+            RigExecFrameInputs fresh;
+            read(&fresh);
+            if (TF_VERIFY(fresh.values.size() == group.end - group.begin,
+                          "frozen static group samples other bindings")) {
+                for (size_t k = 0; k < fresh.values.size(); ++k) {
+                    _VerifyServedSample(out->values[first + k],
+                                        fresh.values[k]);
+                }
+            }
+        }
+        return;
+    }
+    const size_t first = out->values.size();
+    read(out);
+    RigExecFrozenSamplerMemo::HeldGroup group;
+    group.begin = memo->groupEntries.size();
+    group.perFrame = false;
+    for (size_t k = first; k < out->values.size() && !group.perFrame; ++k) {
+        group.perFrame = out->values[k].staticSample < 0;
+        memo->groupEntries.push_back(out->values[k].staticSample);
+    }
+    if (group.perFrame) {
+        memo->groupEntries.resize(group.begin);
+    }
+    group.end = memo->groupEntries.size();
+    memo->groups.push_back(group);
+}
+
 // _SampleThroughMemo for a read \p memo may hold as \p held.
 template <class Read>
 void
@@ -440,6 +508,10 @@ _HeadLeafConstants(const RigExecRigEvaluator &evaluator,
         }
         table->digest = _MixWord(digest, uint64_t(table->keys.size()));
         table->digestible = digestible;
+        table->arrays.clear();
+        for (const VtValue &value : table->values) {
+            RigExecNoteSharedArray(value, &table->arrays);
+        }
     };
     // Every entry read again, for RIGEXEC_VERIFY_FROZEN_STATIC to hold an
     // incremental answer against.
@@ -605,89 +677,6 @@ _IsOverridden(const std::vector<char> &flags, int overrideIndex)
 {
     return overrideIndex >= 0 && size_t(overrideIndex) < flags.size() &&
            flags[size_t(overrideIndex)];
-}
-
-// Whether one bound input needs a per-frame visit under a burst's placed
-// override flags: varying inputs are re-read every frame and overridden
-// ones are read the long way, while anything else early-outs without
-// adding a sample -- so a struct whose every field answers false can be
-// skipped without changing the vector.
-template <class T>
-bool
-_BurstInputNeedsVisit(const RigExecBakedInput<T> &input,
-                      const std::vector<char> &flags)
-{
-    return input.varying || input.sourceBacked ||
-           _IsOverridden(flags, input.overrideIndex);
-}
-
-bool
-_BurstLadderNeedsVisit(const RigExecBakedProgramImpl::Ladder &ladder,
-                       const std::vector<char> &flags)
-{
-    bool needed = false;
-    _VisitLadderInputs(ladder, [&](const auto &input) {
-        needed = needed || _BurstInputNeedsVisit(input, flags);
-    });
-    return needed;
-}
-
-bool
-_BurstSpaceSwitchNeedsVisit(
-    const RigExecBakedProgramImpl::SpaceSwitch &spaceSwitch,
-    const std::vector<char> &flags)
-{
-    bool needed = false;
-    _VisitSpaceSwitchInputs(spaceSwitch, [&](const auto &input) {
-        needed = needed || _BurstInputNeedsVisit(input, flags);
-    });
-    return needed;
-}
-
-bool
-_BurstSolverNeedsVisit(const RigExecBakedProgramImpl::Solver &solver,
-                       const std::vector<char> &flags)
-{
-    bool needed = false;
-    _VisitSolverInputs(solver, [&](const auto &input) {
-        needed = needed || _BurstInputNeedsVisit(input, flags);
-    });
-    return needed;
-}
-
-bool
-_BurstConstraintNeedsVisit(
-    const RigExecBakedProgramImpl::Constraint &constraint,
-    const std::vector<char> &flags)
-{
-    bool needed = false;
-    _VisitConstraintInputs(constraint, [&](const auto &input) {
-        needed = needed || _BurstInputNeedsVisit(input, flags);
-    });
-    return needed;
-}
-
-bool
-_BurstWeightNeedsVisit(const RigExecBakedProgramImpl::WeightObject &object,
-                       const std::vector<char> &flags)
-{
-    bool needed = false;
-    _VisitWeightInputs(object, [&](const auto &input) {
-        needed = needed || _BurstInputNeedsVisit(input, flags);
-    });
-    return needed;
-}
-
-bool
-_BurstInterpolatorNeedsVisit(
-    const RigExecBakedProgramImpl::PoseInterpolator &interp,
-    const std::vector<char> &flags)
-{
-    bool needed = false;
-    _VisitInterpolatorInputs(interp, [&](const auto &input) {
-        needed = needed || _BurstInputNeedsVisit(input, flags);
-    });
-    return needed;
 }
 
 // Samples one binding under the job's overrides. Unoverridden bindings
@@ -1079,6 +1068,10 @@ _SampleAttribute(const SdfPath &key, const UsdAttribute &attribute,
     out->Add(key, value, hasValue, false, blocked);
 }
 
+// A provider leaf read and its digest take a few microseconds, so fewer than
+// this many stay on the calling thread and no slice is smaller.
+constexpr size_t kProviderReadGrain = 64;
+
 // \p B's sampler memo for the state \p time samples under (see
 // RigExecFrozenSamplerMemo). Past a change of that state the transport
 // rows are forgotten and the held reads are taken again: each provider and
@@ -1137,6 +1130,8 @@ _FrozenSamplerMemo(const RigExecRigEvaluator &evaluator,
     const auto oldDerivedBase = std::move(memo.derivedBase);
     const auto oldBlend = std::move(memo.blend);
     memo.providerEditSerial = B.providerLeafEditSerial;
+    memo.groups.clear();
+    memo.groupEntries.clear();
     memo.built = true;
     memo.stamp = B.programStamp;
     memo.serial = serial;
@@ -1181,29 +1176,69 @@ _FrozenSamplerMemo(const RigExecRigEvaluator &evaluator,
         return kept;
     };
     RigExecFrameInputs read;
-    std::vector<SdfPath> hops;
     const RigExecBakedPathLeaves &providers = B.providerLeaves;
     memo.providerEntries.assign(B.providerFrozenKeys.size(), Memo::kPerFrame);
+    std::vector<size_t> readProviders;
     for (size_t k = 0; k < B.providerFrozenKeys.size(); ++k) {
         if (keepProviders && oldSamples &&
             oldProviderSerial[k] == B.providerLeafEditSerial[k]) {
-            memo.providerEntries[k] = keep(oldProviderEntries[k]);
             continue;
         }
-        const UsdAttribute &attribute = providers.attributes[k];
-        if (!attribute.IsValid() || B.providerFrozenKeys[k].IsEmpty()) {
+        if (!providers.attributes[k].IsValid() ||
+            B.providerFrozenKeys[k].IsEmpty()) {
             memo.providerEntries[k] = Memo::kNoSample;
             continue;
         }
-        bool varying = false;
-        RigExecRevisionLeafHops(providers.decl.keys[k], attribute, &hops,
-                                &varying);
-        if (varying) {
-            continue;
+        readProviders.push_back(k);
+    }
+    // The reads are independent, so they and their digests are taken on the
+    // pool; the table is filled below in leaf order.
+    struct ProviderRead {
+        std::vector<RigExecSampledInput> sample;
+        uint64_t level1 = 0;
+        bool digestible = false;
+    };
+    std::vector<ProviderRead> providerReads(readProviders.size());
+    const auto readRange = [&](size_t begin, size_t end) {
+        std::vector<SdfPath> hops;
+        for (size_t i = begin; i < end; ++i) {
+            const size_t k = readProviders[i];
+            const UsdAttribute &attribute = providers.attributes[k];
+            bool varying = false;
+            RigExecRevisionLeafHops(providers.decl.keys[k], attribute, &hops,
+                                    &varying);
+            if (varying) {
+                continue;
+            }
+            ProviderRead &out = providerReads[i];
+            RigExecFrameInputs one;
+            _SampleAttribute(B.providerFrozenKeys[k], attribute, time, &one);
+            out.sample = std::move(one.values);
+            out.level1 = RigExecSampleDigest(out.sample.back());
+            out.digestible = RigExecSampleDigestible(out.sample.back());
         }
-        read.values.clear();
-        _SampleAttribute(B.providerFrozenKeys[k], attribute, time, &read);
-        memo.providerEntries[k] = add(std::move(read.values.back()));
+    };
+    if (RigExecParallelEvaluationEnabled() && !RigExecFrozenSerialActive() &&
+        readProviders.size() > kProviderReadGrain) {
+        WorkParallelForN(readProviders.size(), readRange, kProviderReadGrain);
+    } else {
+        readRange(0, readProviders.size());
+    }
+    for (size_t k = 0, i = 0; k < B.providerFrozenKeys.size(); ++k) {
+        if (i < readProviders.size() && readProviders[i] == k) {
+            ProviderRead &taken = providerReads[i++];
+            if (taken.sample.empty()) {
+                continue;
+            }
+            const int32_t entry = int32_t(table->samples.size());
+            taken.sample.back().staticSample = entry;
+            table->samples.push_back(std::move(taken.sample.back()));
+            table->level1.push_back(taken.level1);
+            table->digestible.push_back(taken.digestible ? 1 : 0);
+            memo.providerEntries[k] = entry;
+        } else if (memo.providerEntries[k] != Memo::kNoSample) {
+            memo.providerEntries[k] = keep(oldProviderEntries[k]);
+        }
     }
     memo.fieldEntries.assign(B.weightObjects.size(), {});
     memo.fieldHops.assign(B.weightObjects.size(), {});
@@ -1426,6 +1461,9 @@ _FrozenSamplerMemo(const RigExecRigEvaluator &evaluator,
             }
         }
     }
+    for (const RigExecSampledInput &sample : table->samples) {
+        RigExecNoteSharedArray(sample.value, &table->arrays);
+    }
     memo.samples = std::move(table);
     return memo;
 }
@@ -1497,6 +1535,32 @@ _SampleProviderLeaves(const RigExecBakedProgramImpl &B,
             }
         }
     }
+}
+
+// Attaches \p sampled's static marks: the last vector's list where it still
+// answers, else this vector's.
+void
+_AttachStaticEntries(RigExecFrozenSamplerMemo *memo,
+                     RigExecFrameInputs *sampled)
+{
+    const std::vector<RigExecSampledInput> &values = sampled->values;
+    const std::vector<int32_t> *held = memo->staticEntries.get();
+    const bool stands =
+        held && held->size() == values.size() &&
+        std::equal(values.begin(), values.end(), held->begin(),
+                   [](const RigExecSampledInput &sample, int32_t entry) {
+                       return sample.staticSample == entry;
+                   });
+    if (!stands) {
+        std::vector<int32_t> entries;
+        entries.reserve(values.size());
+        for (const RigExecSampledInput &sample : values) {
+            entries.push_back(sample.staticSample);
+        }
+        memo->staticEntries =
+            std::make_shared<const std::vector<int32_t>>(std::move(entries));
+    }
+    sampled->staticEntries = memo->staticEntries;
 }
 
 // Attaches the digest order recorded for \p sampled's path sequence, from
@@ -2035,26 +2099,6 @@ _SampleAttributeCached(const SdfPath &key, const UsdAttribute &attribute,
     }
 }
 
-void
-_SampleQueryCached(const SdfPath &key, const UsdAttributeQuery &query,
-                   UsdTimeCode time, RigExecFrameInputs *out,
-                   RigExecBurstSampleCache *cache)
-{
-    if (key.IsEmpty() || !query.IsValid()) {
-        return;
-    }
-    const auto found = cache->staticStage.find(key);
-    if (found != cache->staticStage.end()) {
-        _ServeBurstStaticSample(out, found->second, RigExecBurstRouteStage);
-        return;
-    }
-    _SampleQuery(key, query, time, out);
-    if (_BurstAttributeIsStatic(query.GetAttribute())) {
-        _MemoizeBurstStaticSample(out, &cache->staticStage,
-                                  RigExecBurstRouteStage);
-    }
-}
-
 template <class T>
 void
 _SampleMoverScalarCached(const SdfPath &key, const UsdAttribute &attribute,
@@ -2566,6 +2610,83 @@ _EitherFlag(const std::vector<char> &a, const std::vector<char> &b)
     return flags;
 }
 
+// Samples every struct's bindings and the weight objects' arrays, in table
+// order: the pinned and the burst routes emit the same samples here.
+void
+_SampleBindingGroups(const RigExecBakedProgramImpl &B,
+                     const RigExecResolvedInputs *refreshed,
+                     const std::vector<char> &readFlags, UsdTimeCode time,
+                     const std::map<SdfPath, VtValue> *layer,
+                     const std::vector<SdfPath> &touched,
+                     RigExecFrozenSamplerMemo *memo,
+                     RigExecFrameInputs *sampled)
+{
+    // A group's bindings are visited only where one of them is read now.
+    const bool plain =
+        std::find(readFlags.begin(), readFlags.end(), 1) == readFlags.end();
+    size_t group = 0;
+    const auto sampleGroup = [&](const auto &read) {
+        _SampleHeldGroup(memo, group++, plain, sampled, read);
+    };
+    for (const RigExecBakedProgramImpl::Ladder &ladder : B.ladders) {
+        sampleGroup([&](RigExecFrameInputs *into) {
+            _VisitLadderInputs(ladder, [&](const auto &input) {
+                _SampleFlaggedBinding(input, refreshed, readFlags, time, into,
+                                      layer, memo);
+            });
+        });
+    }
+    for (const auto &operation : B.autoClavicles) {
+        sampleGroup([&](RigExecFrameInputs *into) {
+            _VisitAutoClavicleInputs(operation, [&](const auto &input) {
+                _SampleFlaggedBinding(input, refreshed, readFlags, time, into,
+                                      layer, memo);
+            });
+        });
+    }
+    for (const RigExecBakedProgramImpl::SpaceSwitch &spaceSwitch :
+         B.spaceSwitches) {
+        sampleGroup([&](RigExecFrameInputs *into) {
+            _VisitSpaceSwitchInputs(spaceSwitch, [&](const auto &input) {
+                _SampleFlaggedBinding(input, refreshed, readFlags, time, into,
+                                      layer, memo);
+            });
+        });
+    }
+    for (const RigExecBakedProgramImpl::PoseInterpolator &interp :
+         B.poseInterpolators) {
+        sampleGroup([&](RigExecFrameInputs *into) {
+            _VisitInterpolatorInputs(interp, [&](const auto &input) {
+                _SampleFlaggedBinding(input, refreshed, readFlags, time, into,
+                                      layer, memo);
+            });
+        });
+    }
+    for (const RigExecBakedProgramImpl::Solver &solver : B.solvers) {
+        sampleGroup([&](RigExecFrameInputs *into) {
+            _SampleSolverBindings(solver, refreshed, readFlags, time, into,
+                                  layer, memo);
+        });
+    }
+    for (const RigExecBakedProgramImpl::Constraint &constraint :
+         B.constraints) {
+        sampleGroup([&](RigExecFrameInputs *into) {
+            _SampleConstraintBindings(constraint, refreshed, readFlags, time,
+                                      into, layer, memo);
+        });
+    }
+    for (size_t o = 0; o < B.weightObjects.size(); ++o) {
+        const RigExecBakedProgramImpl::WeightObject &object =
+            B.weightObjects[o];
+        sampleGroup([&](RigExecFrameInputs *into) {
+            _SampleWeightBindings(object, refreshed, readFlags, time, into,
+                                  layer, memo);
+        });
+        _SampleWeightArrays(object, refreshed, time, sampled, layer, *memo, o,
+                            touched, B.verifyFrozenStatic);
+    }
+}
+
 // The constant avar bindings an upstream value stands on and no override
 // does (\p readFlags without \p overrideFlags), sampled at their heads: the
 // worker patches their constants from these, as it does a dragged one's
@@ -2831,6 +2952,9 @@ _SampleWithPinnedChainBindings(
     // `touched`, whose leaf reads are taken fresh.
     RigExecFrozenSamplerMemo &memo = _FrozenSamplerMemo(evaluator, B, time);
     sampled.staticSamples = memo.samples;
+    if (memo.staticEntries) {
+        sampled.values.reserve(memo.staticEntries->size());
+    }
 
     const std::vector<SdfPath> touched =
         _TouchedPaths(sampled.overridePaths, layer);
@@ -2851,49 +2975,8 @@ _SampleWithPinnedChainBindings(
     }
     _SampleUpstreamConstantAvars(B, &refreshed, overrideFlags, readFlags, time,
                                  &sampled, layer, &memo);
-    for (const RigExecBakedProgramImpl::Ladder &ladder : B.ladders) {
-        _VisitLadderInputs(ladder, [&](const auto &input) {
-            _SampleFlaggedBinding(input, &refreshed, readFlags, time, &sampled,
-                                  layer, &memo);
-        });
-    }
-    for (const auto &operation : B.autoClavicles) {
-        _VisitAutoClavicleInputs(operation, [&](const auto &input) {
-            _SampleFlaggedBinding(input, &refreshed, readFlags, time, &sampled,
-                                  layer, &memo);
-        });
-    }
-    for (const RigExecBakedProgramImpl::SpaceSwitch &spaceSwitch :
-         B.spaceSwitches) {
-        _VisitSpaceSwitchInputs(spaceSwitch, [&](const auto &input) {
-            _SampleFlaggedBinding(input, &refreshed, readFlags, time, &sampled,
-                                  layer, &memo);
-        });
-    }
-    for (const RigExecBakedProgramImpl::PoseInterpolator &interp :
-         B.poseInterpolators) {
-        _VisitInterpolatorInputs(interp, [&](const auto &input) {
-            _SampleFlaggedBinding(input, &refreshed, readFlags, time, &sampled,
-                                  layer, &memo);
-        });
-    }
-    for (const RigExecBakedProgramImpl::Solver &solver : B.solvers) {
-        _SampleSolverBindings(solver, &refreshed, readFlags, time, &sampled,
-                              layer, &memo);
-    }
-    for (const RigExecBakedProgramImpl::Constraint &constraint :
-         B.constraints) {
-        _SampleConstraintBindings(constraint, &refreshed, readFlags, time,
-                                  &sampled, layer, &memo);
-    }
-    for (size_t o = 0; o < B.weightObjects.size(); ++o) {
-        const RigExecBakedProgramImpl::WeightObject &object =
-            B.weightObjects[o];
-        _SampleWeightBindings(object, &refreshed, readFlags, time, &sampled,
-                              layer, &memo);
-        _SampleWeightArrays(object, &refreshed, time, &sampled, layer, memo, o,
-                            touched, B.verifyFrozenStatic);
-    }
+    _SampleBindingGroups(B, &refreshed, readFlags, time, layer, touched, &memo,
+                         &sampled);
     // Ribbon driver points: read straight off the stage by the prologue,
     // honouring neither connections nor the resolved inputs, so sampled the
     // same way.
@@ -3139,6 +3222,7 @@ _SampleWithPinnedChainBindings(
             sampled.Add(key, o.value, /*hasValue=*/true);
         }
     }
+    _AttachStaticEntries(&memo, &sampled);
     _AttachDigestOrder(B, &memo, &sampled);
     // The windowed operations' history at this time: every frame names the
     // earlier ticks it reads (rigEvaluatorWindows.cpp). A history tick's own
@@ -3231,12 +3315,6 @@ RigExecBurstSampleCache::Clear()
     readFlags.clear();
     placeable = false;
     usable = false;
-    ladderSites.clear();
-    spaceSwitchSites.clear();
-    solverSites.clear();
-    constraintSites.clear();
-    weightSites.clear();
-    interpolatorSites.clear();
     staticStage.clear();
     staticResolved.clear();
     sortedOrder.clear();
@@ -3307,38 +3385,6 @@ RigExecBuildBurstSampleCache(const RigExecBakedProgram &program,
     cache->upstreamFlags = _UpstreamFlags(B, cache->upstreamLayer);
     cache->readFlags = _EitherFlag(cache->overrideFlags, cache->upstreamFlags);
     cache->placeable = true;
-    // In table order, so the cached sampler visits in emission order.
-    const std::vector<char> &flags = cache->readFlags;
-    for (size_t i = 0; i < B.ladders.size(); ++i) {
-        if (_BurstLadderNeedsVisit(B.ladders[i], flags)) {
-            cache->ladderSites.push_back(i);
-        }
-    }
-    for (size_t i = 0; i < B.spaceSwitches.size(); ++i) {
-        if (_BurstSpaceSwitchNeedsVisit(B.spaceSwitches[i], flags)) {
-            cache->spaceSwitchSites.push_back(i);
-        }
-    }
-    for (size_t i = 0; i < B.solvers.size(); ++i) {
-        if (_BurstSolverNeedsVisit(B.solvers[i], flags)) {
-            cache->solverSites.push_back(i);
-        }
-    }
-    for (size_t i = 0; i < B.constraints.size(); ++i) {
-        if (_BurstConstraintNeedsVisit(B.constraints[i], flags)) {
-            cache->constraintSites.push_back(i);
-        }
-    }
-    for (size_t i = 0; i < B.weightObjects.size(); ++i) {
-        if (_BurstWeightNeedsVisit(B.weightObjects[i], flags)) {
-            cache->weightSites.push_back(i);
-        }
-    }
-    for (size_t i = 0; i < B.poseInterpolators.size(); ++i) {
-        if (_BurstInterpolatorNeedsVisit(B.poseInterpolators[i], flags)) {
-            cache->interpolatorSites.push_back(i);
-        }
-    }
     cache->usable = true;
     return true;
 }
@@ -3407,9 +3453,9 @@ RigExecSampleFrameInputsWithBurstCache(
     // No currency re-verification (verified at prepare), no decline checks
     // (the build failed on them), no override placement (cached flags).
     // The same tables, in the same order, through the same routes --
-    // struct tables through the prepared site lists, stage-direct and
-    // resolved reads through the static maps -- keep the vector
-    // elementwise identical plus the route marks.
+    // bindings and bases through the sampler memo, the other static reads
+    // through the burst maps -- keep the vector elementwise identical plus
+    // the route marks.
     RigExecResolvedInputs refreshed;
     _PlaceOverridesIntoResolved(overrides, &refreshed);
 
@@ -3429,6 +3475,9 @@ RigExecSampleFrameInputsWithBurstCache(
     // The time-invariant leaf reads, as in the plain sampler.
     RigExecFrozenSamplerMemo &memo = _FrozenSamplerMemo(evaluator, B, time);
     sampled.staticSamples = memo.samples;
+    if (memo.staticEntries) {
+        sampled.values.reserve(memo.staticEntries->size());
+    }
     const std::vector<SdfPath> touched =
         _TouchedPaths(sampled.overridePaths, layer);
 
@@ -3445,60 +3494,9 @@ RigExecSampleFrameInputsWithBurstCache(
     }
     _SampleUpstreamConstantAvars(B, &refreshed, cache->overrideFlags, readFlags,
                                  time, &sampled, layer, &memo);
-    for (size_t i : cache->ladderSites) {
-        _VisitLadderInputs(B.ladders[i], [&](const auto &input) {
-            _SampleFlaggedBinding(input, &refreshed, readFlags, time, &sampled,
-                                  layer, &memo);
-        });
-    }
-    for (const auto &operation : B.autoClavicles) {
-        _VisitAutoClavicleInputs(operation, [&](const auto &input) {
-            _SampleFlaggedBinding(input, &refreshed, readFlags, time, &sampled,
-                                  layer, &memo);
-        });
-    }
-    for (size_t i : cache->spaceSwitchSites) {
-        _VisitSpaceSwitchInputs(B.spaceSwitches[i], [&](const auto &input) {
-            _SampleFlaggedBinding(input, &refreshed, readFlags, time, &sampled,
-                                  layer, &memo);
-        });
-    }
-    for (size_t i : cache->interpolatorSites) {
-        _VisitInterpolatorInputs(
-            B.poseInterpolators[i], [&](const auto &input) {
-                _SampleFlaggedBinding(input, &refreshed, readFlags, time,
-                                      &sampled, layer, &memo);
-            });
-    }
-    for (size_t i : cache->solverSites) {
-        _SampleSolverBindings(B.solvers[i], &refreshed, readFlags, time,
-                              &sampled, layer, &memo);
-    }
-    for (size_t i : cache->constraintSites) {
-        _SampleConstraintBindings(B.constraints[i], &refreshed, readFlags, time,
-                                  &sampled, layer, &memo);
-    }
-    samplePhase("Sample.ScalarBindings");
-    // Per object, bindings then arrays, exactly as the plain sampler
-    // emits them: the sites list is table-ordered, so a merge walk visits
-    // the same objects in the same positions. (A bindings loop followed by
-    // an arrays loop emits the same SET in a different ORDER whenever the
-    // table holds more than one visiting object, which the elementwise
-    // contract forbids even though the digest and the worker's first-wins
-    // reads are order-insensitive.)
-    size_t weightSite = 0;
-    for (size_t i = 0; i < B.weightObjects.size(); ++i) {
-        if (weightSite < cache->weightSites.size() &&
-            cache->weightSites[weightSite] == i) {
-            _SampleWeightBindings(B.weightObjects[i], &refreshed, readFlags,
-                                  time, &sampled, layer, &memo);
-            ++weightSite;
-        }
-        // Point arrays are read every frame, outside the burst memo (like the
-        // ribbon points below).
-        _SampleWeightArrays(B.weightObjects[i], &refreshed, time, &sampled,
-                            layer, memo, i, touched, B.verifyFrozenStatic);
-    }
+    _SampleBindingGroups(B, &refreshed, readFlags, time, layer, touched, &memo,
+                         &sampled);
+    samplePhase("Sample.BindingGroups");
     for (const RigExecBakedProgramImpl::Solver &solver : B.solvers) {
         if (solver.ribbonPointsVarying) {
             _SampleQuery(solver.ribbonPointsPath, solver.ribbonPointsQuery,
@@ -3509,7 +3507,7 @@ RigExecSampleFrameInputsWithBurstCache(
     // scalars with the gather's fallback inits, dense points under the
     // sample-prim synthetic key, and a pose-driven weight only when the
     // refreshed inputs hold its path.
-    samplePhase("Sample.WeightRibbon");
+    samplePhase("Sample.Ribbon");
     for (const RigExecBakedProgramImpl::GeomChain &chain : B.chains) {
         for (const RigExecBakedProgramImpl::GeomRevision &revision :
              chain.revisions) {
@@ -3552,22 +3550,26 @@ RigExecSampleFrameInputsWithBurstCache(
         }
     }
     samplePhase("Sample.BlendConstraintArrays");
-    for (const RigExecBakedProgramImpl::GeomChain &chain : B.chains) {
+    // Through the memo, as the plain sampler: a retained frame keeps no copy
+    // of a base the shared table holds.
+    for (size_t c = 0; c < B.chains.size(); ++c) {
+        const RigExecBakedProgramImpl::GeomChain &chain = B.chains[c];
         if (!_SampleUpstreamBase(chain.target, layer, &sampled)) {
             // Check current availability before serving a memoized value.
             if (!chain.baseQuery.IsValid())
                 sampled.Add(chain.target, VtValue(), /*hasValue=*/false);
             else
-                _SampleQueryCached(chain.target, chain.baseQuery, time,
-                                   &sampled, cache);
+                _SampleBase(memo, _HeldBase(memo, c, -1), chain.target,
+                            chain.baseQuery, time, &sampled);
         }
-        for (const RigExecBakedProgramImpl::GeomChain::Derived &derived :
-             chain.derived) {
+        for (size_t d = 0; d < chain.derived.size(); ++d) {
+            const RigExecBakedProgramImpl::GeomChain::Derived &derived =
+                chain.derived[d];
             if (!derived.matrixTarget && !derived.baseQuery.IsValid())
                 sampled.Add(derived.target, VtValue(), /*hasValue=*/false);
             else
-                _SampleQueryCached(derived.target, derived.baseQuery, time,
-                                   &sampled, cache);
+                _SampleBase(memo, _HeldBase(memo, c, int(d)), derived.target,
+                            derived.baseQuery, time, &sampled);
         }
     }
     const auto &T = *_tokens;
@@ -3726,6 +3728,7 @@ RigExecSampleFrameInputsWithBurstCache(
         }
     }
 
+    _AttachStaticEntries(&memo, &sampled);
     _AttachDigestOrder(B, &memo, &sampled);
     samplePhase("Sample.OverrideFinish");
     // The windowed operations' history at this time (see the pinned route).
