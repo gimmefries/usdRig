@@ -18,6 +18,8 @@
 #include "pxr/usd/usd/attribute.h"
 #include "pxr/usd/usd/attributeQuery.h"
 #include <map>
+#include <unordered_map>
+#include <vector>
 
 namespace rigExec {
 
@@ -35,6 +37,8 @@ TF_DEFINE_PRIVATE_TOKENS(
     ((pinBorders, SchemaAttrText::inputsPinBorders))
     ((distanceWeight, SchemaAttrText::inputsDistanceWeight))
     ((displacement, SchemaAttrText::inputsDisplacement))
+    ((inwardConstraint, SchemaAttrText::inputsInwardConstraint))
+    ((outwardConstraint, SchemaAttrText::inputsOutwardConstraint))
     ((neighborDistance, SchemaAttrText::inputsNeighborDistance))
     ((restLengthScale, SchemaAttrText::inputsRestLengthScale))
     ((stretchStiffness, SchemaAttrText::inputsStretchStiffness))
@@ -63,6 +67,8 @@ _VisitIterativeMoverScalars(RigExecRevisionOp op,
         fn(T.pinBorders, true, params.mushPinBorders);
         fn(T.distanceWeight, 0.0f, params.mushDistanceWeight);
         fn(T.displacement, 1.0f, params.mushDisplacement);
+        fn(T.inwardConstraint, 0.0f, params.mushSettings.inwardConstraint);
+        fn(T.outwardConstraint, 0.0f, params.mushSettings.outwardConstraint);
     } else if (op == RigExecRevisionOp::Wrinkle) {
         auto &settings = params.wrinkleSettings;
         fn(T.iterations, 80, settings.iterations);
@@ -115,6 +121,8 @@ _VisitSolverInputs(Obj &solver, Fn &&fn)
     fn(solver.lowerScale);
     fn(solver.softDistance);
     fn(solver.limbTwist);
+    fn(solver.springBias);
+    fn(solver.springMaxReach);
     fn(solver.blendWeight);
     fn(solver.preserveVolume);
     fn(solver.midFollowWeight);
@@ -383,6 +391,9 @@ void _SettleCloneVerdict(RigExecBakedProgramImpl *program);
 
 // Worker-side state and input patching.
 
+/// A job's samples by path: each path's place in RigExecFrameInputs::values.
+using _SampleIndex = std::unordered_map<SdfPath, size_t, SdfPath::Hash>;
+
 // One job's private working state: the snapshot cloned onto the worker plus
 // the live-state stand-ins the reused code dereferences (resolved inputs,
 // snapshot stores, profiler, guide taps, guides flag). Nothing in here is
@@ -396,6 +407,9 @@ struct _FrozenWorker {
     RigExecResolvedInputs resolved;
     RigExecProfiler profiler;
     bool guidesEnabled = false;
+    /// The paths the last job sampled, in order, and their index.
+    std::vector<SdfPath> samplePaths;
+    _SampleIndex sampleIndex;
 };
 
 template <class T>
@@ -409,7 +423,7 @@ _SampleHolds(const VtValue &held, T *out)
     return false;
 }
 
-// The one sanctioned cross-type read: a float input over a double source,
+// The sanctioned cross-type reads: a float or bool input over a double source,
 // which the frame path coerces at consumption (GetAttribute's float arm and
 // _CoerceFromDouble). Every other pair must hold exactly.
 template <>
@@ -422,6 +436,21 @@ _SampleHolds<float>(const VtValue &held, float *out)
     }
     if (held.IsHolding<double>()) {
         *out = float(held.UncheckedGet<double>());
+        return true;
+    }
+    return false;
+}
+
+template <>
+inline bool
+_SampleHolds<bool>(const VtValue &held, bool *out)
+{
+    if (held.IsHolding<bool>()) {
+        *out = held.UncheckedGet<bool>();
+        return true;
+    }
+    if (held.IsHolding<double>()) {
+        *out = held.UncheckedGet<double>() != 0.0;
         return true;
     }
     return false;

@@ -207,7 +207,9 @@ RIGEXEC_GPU_DEFORM=shader usdview examples/biped/Biped_stack.usda
 
 A chain falls back to the CPU kernels when it contains a deformer the
 program does not cover, or when another step reads its points (in
-`shader` mode, a surface projector or normals step reading the chain).
+`shader` mode, a surface projector or normals step reading the chain). A
+chain that ends in a delta mush runs on the device and is read back in
+both modes.
 `readback` is `gpu`'s other name, and `RIGEXEC_GPU_DEFORM_STATS=1` prints per-frame
 device timings.
 

@@ -104,7 +104,7 @@ RigExecRigEvaluator::_CompileSpaceSwitches(_CompileAttempt &attempt)
             if (!defaultCapture || !compileSceneReusable ||
                 compileSceneStage != UsdStageWeakPtr(_stage) ||
                 compileSceneSerial != GetStageEditSerial()) {
-                compileScene = std::make_unique<RigExecSceneDescriptors>();
+                compileScene = std::make_shared<RigExecSceneDescriptors>();
                 const uint64_t before = GetStageEditSerial();
                 std::string error;
                 if (!RigExecDispatchCaptureSceneDescriptors(
@@ -525,7 +525,25 @@ RigExecRigEvaluator::_CompilePublish(_CompileAttempt &attempt)
         }
         _scalarPrimvarTargets.push_back(target);
         _scalarPrimvarNames.emplace_back(
-            target.GetName().substr(kPrimvarsLength));
+            target.GetName() == SchemaAttrText::rigExecVisible
+                ? target.GetName()
+                : target.GetName().substr(kPrimvarsLength));
+    }
+    // A connection alone drives nothing: only a property mover's result is
+    // published.
+    const TfToken visibleName(SchemaAttrText::rigExecVisible);
+    for (const auto &chain : _graphChains) {
+        const SdfPath visible =
+            chain.first.GetPrimPath().AppendProperty(visibleName);
+        const UsdAttribute attribute =
+            _stage ? _stage->GetAttributeAtPath(visible) : UsdAttribute();
+        if (attribute && attribute.HasAuthoredConnections() &&
+            !_propertyChains.count(visible)) {
+            TF_WARN("RigExec %s: %s is connected, but no property mover "
+                    "targets it, so the rig does not drive this prim's "
+                    "visibility",
+                    _rigPath.GetText(), visible.GetText());
+        }
     }
     _propertyChainOrder = std::move(newPropertyChainOrder);
     _phasedConnections = std::move(newPhasedConnections);
@@ -652,7 +670,7 @@ RigExecRigEvaluator::_CompileCommit(_CompileAttempt &attempt)
                          _stageEditSerial != compileSerial);
     // Compile the complete native domain graph for this compiled rig.
     _RebuildBakedProgram(std::move(retiringBakedProgram),
-                         compileSceneReusable ? compileScene.get() : nullptr,
+                         compileSceneReusable ? compileScene : nullptr,
                          compileSceneStage, compileSceneSerial);
     _restEditedProviders.clear();
     {

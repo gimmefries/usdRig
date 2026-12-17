@@ -282,6 +282,17 @@ public:
     /// frame on this thread without changing the published viewport.
     size_t OnIdle(RigExecFrozenStepRunner runner = RigExecFrozenStepRunner());
 
+    /// The warming trigger of a playing host: call after SetTime for each
+    /// frame played. Per rig, enqueues the missing frames of the explicit warm
+    /// range ahead of the playhead, from the nearest one the workers can have
+    /// ready by the time it is played (farther ahead once they were late),
+    /// sampling under half the idle budget and keeping at most two jobs per
+    /// worker in flight. Nothing is evaluated on this thread and no frame
+    /// waits for a worker: one played before its job is done evaluates live.
+    /// Returns how many jobs were enqueued.
+    size_t OnPlaybackAdvanced(
+        RigExecFrozenStepRunner runner = RigExecFrozenStepRunner());
+
     /// Frames on demand (frameTable.h, docs/specs/frames-on-demand.md).
     /// Turns the frames Hydra readers asked for at a time offset into
     /// frame-table entries, at most \p maxFrames per call, nearest the
@@ -424,7 +435,8 @@ public:
     RigExecWarmSkipReason GetLastWarmSkipReason(const SdfPath &rig);
     std::string GetLastWarmSkipDetail(const SdfPath &rig);
 
-    /// Per-trigger sampling budget shared by both triggers (per rig): max
+    /// Per-trigger sampling budget shared by the triggers (per rig;
+    /// OnPlaybackAdvanced takes half the milliseconds): max
     /// factory invocations (default 16 -- one neighbor band: a commit warms
     /// neighbors now, the sweep follows on idle ticks) and a millisecond
     /// stop measured after burst prep (default 8 ms -- cached-route
@@ -487,6 +499,15 @@ public:
     /// host that sets it before opening a rig gets the overlay on the
     /// first generation rather than none at all.
     bool SetWeightOverlay(const std::string &weightPrimPath);
+
+    /// The controls drawn opaque whatever their published opacity (the
+    /// host's selection; newline-separated prim paths, empty for none),
+    /// sent to this context's chains and to every chain bound later.
+    /// False when a path is malformed; nothing changes then.
+    bool SetShownGuides(const std::string &packedControlPaths);
+    /// The set last given to SetShownGuides. Takes a lock nothing else is
+    /// taken under, so the extent callback may ask from any thread.
+    SdfPathSet GetShownGuides() const;
 
     void SetOnionSkin(const RigExecOnionSkinSettings &settings);
 
@@ -900,6 +921,14 @@ private:
         uint64_t fallbackSerial = ~uint64_t(0);
         std::set<double> fallbackDeclined;
         size_t fallbackAttempts = 0;
+        // How many frames ahead of a playing playhead jobs are handed over:
+        // grows while the playhead overtakes them, and starts again when it
+        // jumps back or warming idles (_PlaybackTimes). With it, the playhead
+        // it was last counted at and the first frame handed over since it
+        // started.
+        size_t playbackLead = 0;
+        UsdTimeCode playbackPlayhead = UsdTimeCode::EarliestTime();
+        double playbackFirst = 0.0;
         // The session's compiled rig chain bindings, refreshed with the
         // snapshot and verified per burst (a constant edited mid-compiled rig
         // moves no digest, so the pins are re-read, not trusted -- once,
@@ -992,15 +1021,15 @@ private:
     /// with _mutex held.
     void _CancelGenerationTimesLocked(const SdfPath &rig);
 
-    /// Path-scoped retirement for one session's patch/stamp-bump edit:
-    /// maps the notice to dirty clusters through the
-    /// session's compiled rig index, partitions completions by entry provenance
-    /// (clean entries stand or carry, dirty ones retire), purges ONLY the
-    /// affected/carried/queued times, retires intersecting proofs, and
-    /// records lane-c frames for the next trigger. \p patchedPaths is the
-    /// evaluator's exact patched set (Patched only; empty otherwise).
-    /// Falls back to _CancelGenerationTimesLocked when the session has no
-    /// program or no usable index. Call with _mutex held.
+    /// Path-scoped retirement for one session's patch/stamp-bump edit: maps
+    /// the notice to dirty clusters through the session's compiled rig index,
+    /// partitions completions by entry provenance (clean entries stand or
+    /// carry, dirty ones retire, and those an earlier edit retired stay
+    /// retired), purges ONLY the affected/carried/queued times, retires
+    /// intersecting proofs, and records lane-c frames for the next trigger. \p
+    /// patchedPaths is the evaluator's exact patched set (Patched only; empty
+    /// otherwise). Falls back to _CancelGenerationTimesLocked when the session
+    /// has no program or no usable index. Call with _mutex held.
     void _RetireAllTimesLocked(RigSession &session,
                                const UsdNotice::ObjectsChanged &notice,
                                const std::vector<UsdTimeCode> &inFlight);
@@ -1028,12 +1057,39 @@ private:
     void _PrependPendingRewarm(RigSession *session, UsdTimeCode playhead,
                                std::vector<UsdTimeCode> *sweepTimes);
 
-    /// Ordered sweep candidates for the session: the warm range
-    /// closest-first from the playhead (visited and un-warmable frames
-    /// skipped without sampling) when set, else the default
-    /// playhead-relative sweep. Call with _mutex held.
+    /// The frames of the session's warm range that may be warmed:
+    /// closest-first from the playhead, as many as the cache has room for
+    /// at the size of the frames it holds. Call with _mutex held.
+    std::vector<double> _WarmWindow(const RigSession &session,
+                                    UsdTimeCode playhead) const;
+
+    /// Ordered sweep candidates for the session: its warm window (visited
+    /// and un-warmable frames skipped without sampling) when a range is
+    /// set, else the default playhead-relative sweep. Call with _mutex
+    /// held.
     std::vector<UsdTimeCode> _CursorSweepTimes(const RigSession &session,
                                                UsdTimeCode playhead);
+
+    /// The frames OnPlaybackAdvanced hands over, in playing order; updates
+    /// the session's lead. Call with _mutex held.
+    std::vector<UsdTimeCode> _PlaybackTimes(RigSession *session,
+                                            UsdTimeCode playhead) const;
+
+    /// What a sweep trigger works on, read once under _mutex: it samples
+    /// with the mutex released.
+    struct _WarmTrigger {
+        // Held across the trigger: a Deactivate in between stops the
+        // context's pool, and the last holder is what destroys it.
+        std::shared_ptr<RigExecBackgroundScheduler> scheduler;
+        std::vector<SdfPath> rigs;
+        UsdTimeCode playhead;
+    };
+    /// False with nothing to warm: no rig, or no numeric playhead.
+    bool _BeginWarmTrigger(_WarmTrigger *trigger);
+    /// Enqueues every rig's sweep: the frames ahead of the playhead while
+    /// \p playing, else those around it. Returns the jobs enqueued.
+    size_t _EnqueueSweeps(const _WarmTrigger &trigger,
+                          const RigExecFrozenStepRunner &runner, bool playing);
 
     RigExecBurstSampleCache *_PrepareWarmBurst(RigSession *session);
     /// The session's chain pins, taken from its bridge -- the bindings the
@@ -1314,6 +1370,10 @@ private:
     /// bridge because it outlives one: a host may select before
     /// activation, and Deactivate/Activate must not silently drop it.
     SdfPath _weightOverlay;
+    /// SetShownGuides, kept for seeding a chain that binds later and for
+    /// the bounds of a shown control. Under its own leaf mutex.
+    mutable std::mutex _shownGuidesMutex;
+    SdfPathSet _shownGuides;
     uint64_t _generation = 0;
     uint64_t _publishedCompiledRigId = 0;
     /// The compiled rig last announced to the bound chains, for seeding
@@ -1425,6 +1485,11 @@ RIGEXEC_IMAGING_C_API int RigExecImaging_SetOnionSkinForStage(
 /// call from the frame loop when the UI is idle. Returns 0 on success,
 /// non-zero when nothing is active.
 RIGEXEC_IMAGING_C_API int RigExecImaging_OnIdleForStage(long long stageCacheId);
+/// The warming trigger of a playing host (see
+/// RigExecImagingRegistry::OnPlaybackAdvanced): call after SetTime for each
+/// frame played. Returns 0 on success, non-zero when nothing is active.
+RIGEXEC_IMAGING_C_API int
+RigExecImaging_OnPlaybackAdvancedForStage(long long stageCacheId);
 /// Per-phase viewport profile totals to a text file, then cleared. Needs
 /// RIGEXEC_IMAGING_PROFILE set when the rig was activated.
 RIGEXEC_IMAGING_C_API int
@@ -1520,6 +1585,16 @@ RigExecImaging_GetAllGuideBoundsAssetSpaceForStage(long long stageCacheId,
 RIGEXEC_IMAGING_C_API int
 RigExecImaging_SetWeightOverlayForStage(long long stageCacheId,
                                         const char *weightPrimPath);
+/// Draws the control guides of \p packedControlPaths (newline-separated
+/// prim paths; null or empty for none) opaque whatever opacity the rig
+/// publishes for them, replacing the previous set. A host passes its
+/// selection, so a control that a dial has faded out -- the IK set of a limb
+/// in FK, a visibility tier -- is drawn and picked while it is selected.
+/// Nothing is evaluated or republished: only those guides are dirtied.
+/// Returns 0 on success, non-zero on failure.
+RIGEXEC_IMAGING_C_API int
+RigExecImaging_SetShownGuidesForStage(long long stageCacheId,
+                                      const char *packedControlPaths);
 /// Per-frame warming states over an explicit frame list, for the cache
 /// strip: one call per repaint, no sampling on the query path. \p frames
 /// holds \p count frame numbers; \p statesOut receives one state each

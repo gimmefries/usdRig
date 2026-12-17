@@ -166,6 +166,7 @@ inline constexpr const char *const RigExecSmoothMover = "RigExecSmoothMover";
 inline constexpr const char *const RigExecSpaceSwitch = "RigExecSpaceSwitch";
 inline constexpr const char *const RigExecSphereWeight = "RigExecSphereWeight";
 inline constexpr const char *const RigExecSplineIk = "RigExecSplineIk";
+inline constexpr const char *const RigExecSpringIk = "RigExecSpringIk";
 inline constexpr const char *const RigExecStaticWeight = "RigExecStaticWeight";
 inline constexpr const char *const RigExecSurfaceBindingMover =
     "RigExecSurfaceBindingMover";
@@ -183,6 +184,8 @@ inline constexpr const char *const RigExecVec3fMathMover =
 inline constexpr const char *const RigExecVolumeCorrectMover =
     "RigExecVolumeCorrectMover";
 inline constexpr const char *const RigExecVolumeWeight = "RigExecVolumeWeight";
+inline constexpr const char *const RigExecVisibilityAPI =
+    "RigExecVisibilityAPI";
 inline constexpr const char *const RigExecWeightObject = "RigExecWeightObject";
 inline constexpr const char *const RigExecWrinkleMover = "RigExecWrinkleMover";
 inline constexpr const char *const RigExecXformable = "RigExecXformable";
@@ -296,6 +299,7 @@ inline constexpr const char *const inputsAxisMask = "inputs:axisMask";
 inline constexpr const char *const inputsBendCompliance =
     "inputs:bendCompliance";
 inline constexpr const char *const inputsBendStiffness = "inputs:bendStiffness";
+inline constexpr const char *const inputsBendWeights = "inputs:bendWeights";
 inline constexpr const char *const inputsBias = "inputs:bias";
 inline constexpr const char *const inputsBulge = "inputs:bulge";
 inline constexpr const char *const inputsBulgeMax = "inputs:bulgeMax";
@@ -346,6 +350,8 @@ inline constexpr const char *const inputsInheritRotation =
     "inputs:inheritRotation";
 inline constexpr const char *const inputsInheritScale = "inputs:inheritScale";
 inline constexpr const char *const inputsInverseBind = "inputs:inverseBind";
+inline constexpr const char *const inputsInwardConstraint =
+    "inputs:inwardConstraint";
 inline constexpr const char *const inputsInverseMesh = "inputs:inverseMesh";
 inline constexpr const char *const inputsInvert = "inputs:invert";
 inline constexpr const char *const inputsInvertMask = "inputs:invertMask";
@@ -368,6 +374,7 @@ inline constexpr const char *const inputsMask = "inputs:mask";
 inline constexpr const char *const inputsMax = "inputs:max";
 inline constexpr const char *const inputsMaxDisplacement =
     "inputs:maxDisplacement";
+inline constexpr const char *const inputsMaxReach = "inputs:maxReach";
 inline constexpr const char *const inputsMaxStrength = "inputs:maxStrength";
 inline constexpr const char *const inputsMidFollowWeight =
     "inputs:midFollowWeight";
@@ -381,6 +388,8 @@ inline constexpr const char *const inputsNormal = "inputs:normal";
 inline constexpr const char *const inputsObjectIndices = "inputs:objectIndices";
 inline constexpr const char *const inputsOffset = "inputs:offset";
 inline constexpr const char *const inputsOnlySmooth = "inputs:onlySmooth";
+inline constexpr const char *const inputsOutwardConstraint =
+    "inputs:outwardConstraint";
 inline constexpr const char *const inputsOperation = "inputs:operation";
 inline constexpr const char *const inputsOrigin = "inputs:origin";
 inline constexpr const char *const inputsOwnerHasParent =
@@ -921,6 +930,7 @@ inline constexpr const char *const rigExecValues = "rigExec:values";
 inline constexpr const char *const rigExecVertexOffsets =
     "rigExec:vertexOffsets";
 inline constexpr const char *const rigExecVertices = "rigExec:vertices";
+inline constexpr const char *const rigExecVisible = "rigExec:visible";
 inline constexpr const char *const rigExecVolumeWeights =
     "rigExec:volumeWeights";
 inline constexpr const char *const rigExecWarpMap = "rigExec:warpMap";
@@ -1027,6 +1037,7 @@ inline constexpr const char *const rest = "rest";
 inline constexpr const char *const simple = "simple";
 inline constexpr const char *const smooth = "smooth";
 inline constexpr const char *const surfaceStruts = "surfaceStruts";
+inline constexpr const char *const triangle = "triangle";
 inline constexpr const char *const vertex = "vertex";
 } // namespace SchemaValueText
 

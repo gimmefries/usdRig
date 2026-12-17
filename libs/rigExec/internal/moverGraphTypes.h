@@ -17,12 +17,19 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
 namespace rigExec {
+
+/// Whether a T read takes a double source, cast: a float by value, a bool as
+/// "not zero" (RigExecResolvedInputs::GetAttribute).
+template <class T>
+inline constexpr bool RigExecReadsDouble =
+    std::is_same<T, float>::value || std::is_same<T, bool>::value;
 
 // Held by pointer only (types.h, moverGraphCaches.h).
 struct RigExecWeightPacket;
@@ -210,7 +217,8 @@ struct RigExecRevisionBinding {
     SdfPath driverFrames; ///< aggregate frame provider
     SdfPath widths;       ///< authored widths (extent maintenance)
     /// Normals maintenance: the target holds one value per face corner
-    /// (faceVarying) and the mesh is leftHanded. Resolved at compile.
+    /// (faceVarying) and the mesh is leftHanded. A delta mush binds the
+    /// second too, for the side its constraints hold. Resolved at compile.
     bool normalsPerCorner = false;
     bool normalsLeftHanded = false;
     /// The vertex-normal walk built at compile from the mesh topology.

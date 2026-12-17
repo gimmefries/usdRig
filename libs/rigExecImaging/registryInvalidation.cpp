@@ -68,13 +68,15 @@ _CollectReadRoots(const UsdStageRefPtr &stage,
     const auto scan = [&](const UsdPrim &prim) {
         if (!prim || !scannedPrims.insert(prim.GetPath()).second)
             return;
-        for (const UsdRelationship &rel : prim.GetRelationships()) {
+        // Targets and connections are authored opinions: a property the
+        // schema only declares has neither.
+        for (const UsdRelationship &rel : prim.GetAuthoredRelationships()) {
             SdfPathVector targets;
             rel.GetTargets(&targets);
             for (const SdfPath &target : targets)
                 enqueue(target);
         }
-        for (const UsdAttribute &attr : prim.GetAttributes()) {
+        for (const UsdAttribute &attr : prim.GetAuthoredAttributes()) {
             SdfPathVector connections;
             attr.GetConnections(&connections);
             for (const SdfPath &target : connections)
@@ -401,8 +403,11 @@ RigExecImagingRegistry::_RetireAffectedTimesLocked(
         const RigExecFrameCacheKey &oldKey = entry.second;
         const double stamped = time.IsDefault() ? 0.0 : time.GetValue();
         RigExecEntryProvenance provenance;
+        // A time an earlier edit retired holds the pose from before that
+        // edit: carrying it would file that pose under the current key.
         bool affected = true;
-        if (cache && cache->LookupProvenance(oldKey, &provenance) &&
+        if (cache && !_warmIndex->IsDirtied(rig, stamped) &&
+            cache->LookupProvenance(oldKey, &provenance) &&
             provenance.unfoldedControlDigest != 0) {
             affected = _EntryAffectedByEdit(provenance, dirty, noticePaths);
         }

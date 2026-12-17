@@ -44,6 +44,9 @@
 //   * CURSOR. A set warm range replaces the default sweep: closest-first
 //     from the playhead (ties prefer the future), visited frames skipped
 //     without sampling; a refusal rig never counts visited.
+//   * PLAYBACK. A playing host warms the frames ahead of the playhead that
+//     the pool can have ready, at most two jobs per worker; late jobs of
+//     its own push the lead out, an edit's do not.
 //   * STREAKS. Non-publish streaks toward un-warmable-after-3: declines
 //     and skips count; publishes, generation pushes, and evictions
 //     clear; generation fences never count.
@@ -80,6 +83,8 @@
 //   * CARRY. A constant patch re-keys provenance-clean entries (new key,
 //     old evicted, proof re-pointed) with zero recompute while full
 //     siblings retire; the carried frame serves with zero pulls.
+//   * STAYS RETIRED. An edit that reaches nothing in the rig never carries
+//     a frame an earlier edit retired.
 //   * SCOPED-CANCEL. A gated old job for a purged time drops on fence-token
 //     mismatch (never overwriting the requeued result) while untouched
 //     times publish under the same generation.
@@ -738,6 +743,79 @@ TestARestEditIsNotServedStale()
     }
 }
 
+// A rest argument every cached frame shares as a constant, then edited, held
+// by an override, released, and given its first keys: each frame visited
+// after each change is the cache-off session's, whatever was cached before.
+void
+TestAChangedConstantIsNotServedStale()
+{
+    std::printf("progress: TestAChangedConstantIsNotServedStale\n");
+    std::fflush(stdout);
+    const SdfPath rig("/Asset/Rig"), child("/Asset/Rig/Joints/Root/Child");
+    const TfToken restTx("rest:tx");
+    const auto drive = [&]() {
+        std::vector<_GenerationGeometry> seen;
+        const UsdStageRefPtr stage = MakeRestRig();
+        const RigExecImagingRegistry::Ptr registry =
+            RigExecImagingRegistry::ForStage(stage, /* create = */ true);
+        std::vector<std::string> errors;
+        const bool active =
+            registry &&
+            registry->Activate(stage, rig, UsdTimeCode(1.0), &errors);
+        CHECK(active);
+        if (!active) {
+            return seen;
+        }
+        // Twice over, so the second visit may be served.
+        const auto visit = [&]() {
+            for (const double t : {1.0, 2.0, 3.0, 1.0, 2.0, 3.0}) {
+                CHECK(registry->SetTime(UsdTimeCode(t)));
+                seen.push_back(_CaptureGeometry(registry->GetStore()->Get()));
+                CHECK(!seen.back().points.empty());
+            }
+        };
+        const UsdAttribute constant =
+            stage->GetPrimAtPath(child).GetAttribute(restTx);
+        visit();
+        CHECK(constant.Set(1.5));
+        visit();
+        RigExecImagingBridge *bridge = registry->GetBridge(rig);
+        CHECK(bridge != nullptr);
+        if (bridge) {
+            bridge->SetInteractiveOverrides(
+                {RigExecValueOverride{child, TfToken(), restTx, VtValue(6.0)}});
+            visit();
+            bridge->ClearInteractiveOverrides();
+            visit();
+        }
+        CHECK(constant.Set(2.5, UsdTimeCode(1.0)));
+        CHECK(constant.Set(3.5, UsdTimeCode(3.0)));
+        visit();
+        registry->Deactivate();
+        return seen;
+    };
+    SetEnv("RIGEXEC_FRAME_CACHE", "off");
+    const std::vector<_GenerationGeometry> reference = drive();
+    SetEnv("RIGEXEC_FRAME_CACHE", "on");
+    SetEnv("RIGEXEC_FRAME_CACHE_VERIFY", "0");
+    const std::vector<_GenerationGeometry> cached = drive();
+    CHECK(reference.size() == 30 && cached.size() == reference.size());
+    for (size_t i = 0; i < cached.size() && i < reference.size(); ++i) {
+        if (!_SameGeometry(reference[i], cached[i])) {
+            std::printf("visit %zu was served stale\n", i);
+            CHECK(false);
+        }
+    }
+    // Each change moved frame 1, and the release brought the edit back.
+    if (reference.size() == 30) {
+        CHECK(!_SameGeometry(reference[0], reference[6]));
+        CHECK(!_SameGeometry(reference[6], reference[12]));
+        CHECK(_SameGeometry(reference[6], reference[18]));
+        CHECK(!_SameGeometry(reference[18], reference[24]));
+        CHECK(!_SameGeometry(reference[24], reference[26]));
+    }
+}
+
 // WARM over a recomposing ladder. MakeRestRig's root rest:tx is animated,
 // so its provider ladder recomposes every frame; the rig freezes, and the
 // production worker warms frames 2 and 3 by running the rest and ladder ops
@@ -881,6 +959,157 @@ TestAnAnimatedRestRigServesWarmedHits()
     }
     registry->ClearFrameCache(rig);
     registry->Deactivate();
+}
+
+// CAP. A rig's cache takes its byte cap from RIGEXEC_FRAME_CACHE_MB when it
+// activates.
+void
+TestTheByteCapComesFromTheEnvironment()
+{
+    std::printf("progress: TestTheByteCapComesFromTheEnvironment\n");
+    std::fflush(stdout);
+    SetEnv("RIGEXEC_FRAME_CACHE_MB", "0");
+    CHECK(RigExecFrameCacheByteCapRequested() ==
+          kRigExecFrameCacheDefaultByteCap);
+    SetEnv("RIGEXEC_FRAME_CACHE_MB", "64");
+    CHECK(RigExecFrameCacheByteCapRequested() == size_t(64) * 1024 * 1024);
+    const UsdStageRefPtr stage = MakeRestRig();
+    const SdfPath rig("/Asset/Rig");
+    const RigExecImagingRegistry::Ptr registry =
+        RigExecImagingRegistry::ForStage(stage, /* create = */ true);
+    CHECK(registry);
+    std::vector<std::string> errors;
+    if (registry && registry->Activate(stage, rig, UsdTimeCode(1.0), &errors)) {
+        RigExecImagingBridge *bridge = registry->GetBridge(rig);
+        CHECK(bridge && bridge->GetFrameCache()->GetByteCap() ==
+                            size_t(64) * 1024 * 1024);
+        registry->Deactivate();
+    }
+    SetEnv("RIGEXEC_FRAME_CACHE_MB", "");
+    CHECK(RigExecFrameCacheByteCapRequested() ==
+          kRigExecFrameCacheDefaultByteCap);
+}
+
+// CAP. A warm range longer than the cap holds is warmed only as far as
+// fits: the frames nearest the playhead are cached and stay cached, however
+// long the rig idles, instead of being evicted for frames farther off.
+void
+TestWarmingStopsAtTheByteCap()
+{
+    std::printf("progress: TestWarmingStopsAtTheByteCap\n");
+    std::fflush(stdout);
+    SetEnv("RIGEXEC_FRAME_CACHE", "on");
+    SetEnv("RIGEXEC_FRAME_CACHE_VERIFY", "0");
+    if (RigExecFrameCacheModeFromEnvironment() == RigExecFrameCacheMode::Off ||
+        RigExecFrameCacheVerifyRequested() ||
+        !RigExecBackgroundWarmingEnabled()) {
+        return;
+    }
+    // The rest rig, its root rest moving on every frame of the range.
+    const UsdStageRefPtr stage = MakeRestRig();
+    const SdfPath rig("/Asset/Rig");
+    std::vector<double> frames;
+    for (double frame = 1.0; frame <= 12.0; ++frame) {
+        frames.push_back(frame);
+        stage->GetPrimAtPath(SdfPath("/Asset/Rig/Joints/Root"))
+            .GetAttribute(TfToken("rest:tx"))
+            .Set(frame * frame, UsdTimeCode(frame));
+    }
+    const RigExecImagingRegistry::Ptr registry =
+        RigExecImagingRegistry::ForStage(stage, /* create = */ true);
+    CHECK(registry);
+    if (!registry) {
+        return;
+    }
+    std::vector<std::string> errors;
+    CHECK(registry->Activate(stage, rig, UsdTimeCode(6.0), &errors));
+    RigExecImagingBridge *bridge = registry->GetBridge(rig);
+    CHECK(bridge != nullptr);
+    if (!bridge) {
+        registry->Deactivate();
+        return;
+    }
+
+    // Room for five frames like the playhead's, of the range's twelve.
+    const RigExecFrameCacheStats one = registry->GetFrameCacheStats(rig);
+    CHECK(one.entryCount == 1);
+    CHECK(one.sharedBytes > 0 && one.sharedBytes < one.bytes);
+    const size_t own = one.bytes - one.sharedBytes;
+    bridge->GetFrameCache()->SetByteCap(one.sharedBytes + 5 * own + own / 2);
+    CHECK(registry->SetWarmRange(rig, frames));
+    const auto cached = [&] {
+        std::vector<double> held;
+        const std::vector<RigExecWarmFrameState> states =
+            registry->GetFrameStates(rig, frames);
+        for (size_t i = 0; i < frames.size(); ++i) {
+            if (states[i] == RigExecWarmFrameState::Cached) {
+                held.push_back(frames[i]);
+            }
+        }
+        return held;
+    };
+    const std::vector<double> nearest{4.0, 5.0, 6.0, 7.0, 8.0};
+    for (size_t tick = 0; tick < 2 * frames.size(); ++tick) {
+        CHECK(registry->OnIdle() >= 0);
+        registry->WaitUntilBackgroundIdle();
+        if (tick >= frames.size()) {
+            CHECK(cached() == nearest);
+        }
+    }
+    CHECK(registry->GetFrameCacheStats(rig).evictions == 0);
+    registry->ClearFrameCache(rig);
+    registry->Deactivate();
+}
+
+// EDITS. Each edit of a constant builds the frames sampled after it a table
+// of their own, which the cache charges while one of them is stored: a long
+// run of edits holds to the cap.
+void
+TestRepeatedEditsStayUnderTheByteCap()
+{
+    std::printf("progress: TestRepeatedEditsStayUnderTheByteCap\n");
+    std::fflush(stdout);
+    SetEnv("RIGEXEC_FRAME_CACHE", "warm-off");
+    SetEnv("RIGEXEC_FRAME_CACHE_VERIFY", "0");
+    const UsdStageRefPtr stage = MakeRestRig();
+    const SdfPath rig("/Asset/Rig");
+    const RigExecImagingRegistry::Ptr registry =
+        RigExecImagingRegistry::ForStage(stage, /* create = */ true);
+    std::vector<std::string> errors;
+    const bool active =
+        registry && registry->Activate(stage, rig, UsdTimeCode(1.0), &errors);
+    CHECK(active);
+    RigExecImagingBridge *bridge = active ? registry->GetBridge(rig) : nullptr;
+    CHECK(bridge != nullptr);
+    if (!bridge) {
+        SetEnv("RIGEXEC_FRAME_CACHE", "on");
+        return;
+    }
+    const UsdAttribute constant =
+        stage->GetPrimAtPath(SdfPath("/Asset/Rig/Joints/Root/Child"))
+            .GetAttribute(TfToken("rest:tx"));
+    const auto edit = [&](int i) {
+        CHECK(constant.Set(2.0 + 0.01 * i));
+        CHECK(registry->SetTime(UsdTimeCode(1.0 + double(i % 3))));
+        return registry->GetFrameCacheStats(rig);
+    };
+    const RigExecFrameCacheStats first = registry->GetFrameCacheStats(rig);
+    const RigExecFrameCacheStats second = edit(0);
+    CHECK(second.entryCount > first.entryCount);
+    CHECK(second.sharedBytes > first.sharedBytes);
+    const size_t cap = 3 * first.bytes;
+    bridge->GetFrameCache()->SetByteCap(cap);
+    RigExecFrameCacheStats last = second;
+    for (int i = 1; i <= 60; ++i) {
+        last = edit(i);
+        CHECK(last.entryCount > 0 && last.bytes <= cap);
+    }
+    CHECK(last.evictions > 0);
+    registry->ClearFrameCache(rig);
+    last = registry->GetFrameCacheStats(rig);
+    CHECK(last.entryCount == 0 && last.bytes == 0 && last.sharedBytes == 0);
+    registry->Deactivate();
+    SetEnv("RIGEXEC_FRAME_CACHE", "on");
 }
 
 // COMPILED RIG. A stage notice that hits the baked capture index drops the compiled rig's
@@ -2635,6 +2864,13 @@ TestWarmFrameIndexStates()
     CHECK(index.State(rig, 2.0, 3, 7) == RigExecWarmFrameState::Cached);
     CHECK(index.State(rig, 2.0, 2, 7) == RigExecWarmFrameState::Dirty);
     CHECK(index.State(rig, 2.0, 3, 8) == RigExecWarmFrameState::Dirty);
+    // A retired time stays so until a completion replaces it.
+    CHECK(!index.IsDirtied(rig, 1.0));
+    CHECK(!index.IsDirtied(rig, 2.0));
+    index.NoteDirtied(rig, 2.0);
+    CHECK(index.IsDirtied(rig, 2.0));
+    index.NoteCompleted(rig, 2.0, key, 3);
+    CHECK(!index.IsDirtied(rig, 2.0));
     // A drained old key retires nothing; the recorded key retires.
     index.NoteEvicted(rig, RigExecFrameCacheKey{7, 10}, 2.0);
     CHECK(index.State(rig, 2.0, 3, 7) == RigExecWarmFrameState::Cached);
@@ -3036,6 +3272,143 @@ TestWarmRangeCursorSkipsVisited()
     CHECK(RigExecImaging_WarmRangeForStage(stageCacheId, "/Nope", nullptr, 0) ==
           -1);
     UsdUtilsStageCache::Get().Erase(stageId);
+    registry->ClearFrameCache(rig);
+    registry->Deactivate();
+}
+
+// PLAYBACK. A playing host hands over the frames of the warm range ahead of
+// the playhead, far enough for a job to finish first, and farther once the
+// playhead overtakes one; nothing behind it, nothing without a range.
+void
+TestPlaybackWarmsAhead()
+{
+    std::printf("progress: TestPlaybackWarmsAhead\n");
+    std::fflush(stdout);
+    SetEnv("RIGEXEC_FRAME_CACHE", "on");
+    UsdStageRefPtr stage = MakeTinyRig();
+    const SdfPath rig("/Asset/Rig");
+    const RigExecImagingRegistry::Ptr registry =
+        RigExecImagingRegistry::ForStage(stage, /* create = */ true);
+    CHECK(registry);
+    if (!registry) {
+        return;
+    }
+    CHECK(registry->OnPlaybackAdvanced(_TestKernel) == 0);
+    std::vector<std::string> errors;
+    CHECK(registry->Activate(stage, rig, UsdTimeCode(10.0), &errors));
+    const bool readsOn =
+        RigExecFrameCacheModeFromEnvironment() != RigExecFrameCacheMode::Off;
+    if (!readsOn || !RigExecBackgroundWarmingEnabled()) {
+        registry->Deactivate();
+        return;
+    }
+    CHECK(registry->OnPlaybackAdvanced(_TestKernel) == 0);
+    std::vector<double> range;
+    for (int frame = 1; frame <= 60; ++frame) {
+        range.push_back(double(frame));
+    }
+    CHECK(registry->SetWarmRange(rig, range));
+    const size_t savedInvocations = registry->GetWarmSamplingMaxInvocations();
+    const double savedMs = registry->GetWarmSamplingMaxMs();
+    registry->SetWarmSamplingBudget(1, 1.0e6);
+    const auto framesIn = [&](RigExecWarmFrameState state) {
+        const std::vector<RigExecWarmFrameState> states =
+            registry->GetFrameStates(rig, range);
+        std::vector<double> found;
+        for (size_t i = 0; i < states.size(); ++i) {
+            if (states[i] == state && range[i] != 10.0) {
+                found.push_back(range[i]);
+            }
+        }
+        return found;
+    };
+    // One frame, past the ones the pool could not have ready in time; the
+    // next call at the same playhead goes on from it.
+    CHECK(registry->OnPlaybackAdvanced(_TestKernel) == 1);
+    registry->WaitUntilBackgroundIdle();
+    const std::vector<double> first = framesIn(RigExecWarmFrameState::Cached);
+    CHECK(first.size() == 1);
+    CHECK(registry->OnPlaybackAdvanced(_TestKernel) == 1);
+    registry->WaitUntilBackgroundIdle();
+    const std::vector<double> second = framesIn(RigExecWarmFrameState::Cached);
+    CHECK(second.size() == 2);
+    if (first.size() == 1 && second.size() == 2) {
+        CHECK(first[0] >=
+              11.0 + 2.0 * kRigExecBackgroundSchedulerDefaultWorkers);
+        CHECK(first[0] <= 11.0 + 2.0 * kRigExecBackgroundSchedulerMaxWorkers);
+        CHECK(second[0] == first[0] && second[1] == first[0] + 1.0);
+        const double lead = first[0] - 10.0;
+
+        // A job held past its frame: from there the lead is one longer.
+        registry->ClearFrameCache(rig);
+        CHECK(registry->SetWarmRange(rig, range));
+        _PublishGate gate;
+        CHECK(registry->OnPlaybackAdvanced(_GatedKernel(&gate)) == 1);
+        const std::vector<double> held =
+            framesIn(RigExecWarmFrameState::Warming);
+        CHECK(held.size() == 1 && held[0] == first[0]);
+        // Running, not queued: the playhead sheds the queued ones it passes.
+        CHECK(_WaitFor([&gate] { return gate.entered.load() > 0; }, 10000));
+        CHECK(registry->SetTime(UsdTimeCode(first[0])));
+        CHECK(registry->OnPlaybackAdvanced(_TestKernel) == 1);
+        _ReleaseGate(&gate);
+        registry->WaitUntilBackgroundIdle();
+        const std::vector<double> late =
+            framesIn(RigExecWarmFrameState::Cached);
+        CHECK(!late.empty() && late.back() == first[0] + lead + 1.0);
+
+        // Back at the first playhead the lead starts again, and without a
+        // budget to stop it a call fills the pool and no more.
+        registry->ClearFrameCache(rig);
+        CHECK(registry->SetWarmRange(rig, range));
+        CHECK(registry->SetTime(UsdTimeCode(10.0)));
+        registry->SetWarmSamplingBudget(1000, 1.0e6);
+        const size_t jobs = size_t(first[0] - 11.0);
+        _PublishGate full;
+        CHECK(registry->OnPlaybackAdvanced(_GatedKernel(&full)) == jobs);
+        const std::vector<double> running =
+            framesIn(RigExecWarmFrameState::Warming);
+        CHECK(running.size() == jobs && running[0] == first[0]);
+        CHECK(registry->OnPlaybackAdvanced(_TestKernel) == 0);
+        _ReleaseGate(&full);
+        registry->WaitUntilBackgroundIdle();
+
+        // A frame whose jobs keep declining gives its place to the next.
+        registry->ClearFrameCache(rig);
+        CHECK(registry->SetWarmRange(rig, range));
+        registry->SetWarmSamplingBudget(1, 1.0e6);
+        const RigExecFrozenStepRunner declining =
+            [](const RigExecFrozenEvalContext &, const RigExecFrameInputs &,
+               RigExecFrozenArena &, RigExecRigPose *) { return false; };
+        for (size_t i = 0; i < kRigExecWarmUnwarmableAfter; ++i) {
+            CHECK(registry->OnPlaybackAdvanced(declining) == 1);
+            registry->WaitUntilBackgroundIdle();
+        }
+        CHECK(registry->OnPlaybackAdvanced(_TestKernel) == 1);
+        registry->WaitUntilBackgroundIdle();
+        const std::vector<double> next =
+            framesIn(RigExecWarmFrameState::Cached);
+        CHECK(next.size() == 1 && next[0] == first[0] + 1.0);
+
+        // The neighbors an edit left behind the playhead are not late frames.
+        registry->ClearFrameCache(rig);
+        CHECK(registry->SetWarmRange(rig, range));
+        registry->SetWarmSamplingBudget(3, 1.0e6);
+        _PublishGate edit;
+        CHECK(registry->OnEditCommitted(_GatedKernel(&edit)) == 3);
+        registry->SetWarmSamplingBudget(1, 1.0e6);
+        CHECK(registry->SetTime(UsdTimeCode(12.0)));
+        CHECK(registry->OnPlaybackAdvanced(_TestKernel) == 1);
+        _ReleaseGate(&edit);
+        registry->WaitUntilBackgroundIdle();
+        const std::vector<double> after =
+            framesIn(RigExecWarmFrameState::Cached);
+        CHECK(!after.empty() && after.back() == first[0] + 2.0);
+    }
+    // Nothing is left ahead of the last frame.
+    CHECK(registry->SetTime(UsdTimeCode(60.0)));
+    CHECK(registry->OnPlaybackAdvanced(_TestKernel) == 0);
+    registry->SetWarmSamplingBudget(savedInvocations, savedMs);
     registry->ClearFrameCache(rig);
     registry->Deactivate();
 }
@@ -3491,15 +3864,16 @@ TestStackFullRangeCursorWarmsEveryFrame(const std::string &examplesDir)
     if (playheadWork.work)
         CHECK(playheadWork.work(playheadRequest) ==
               RigExecWarmOutcome::Published);
-    // A cap sized from the playhead entry cannot retain half the stack frames.
+    // A cap sized from the playhead entry cannot retain half the stack
+    // frames. It is set once they are all published: a range the cap cannot
+    // hold is warmed no farther than fits.
     size_t byteCap = kRigExecFrameCacheDefaultByteCap;
     {
         const RigExecFrameCacheStats seeded = registry->GetFrameCacheStats(rig);
-        RigExecImagingBridge *bridge = registry->GetBridge(rig);
-        CHECK(bridge && seeded.entryCount == 1);
-        if (bridge && seeded.entryCount == 1) {
-            byteCap = seeded.bytes * (frames.size() / 2);
-            bridge->GetFrameCache()->SetByteCap(byteCap);
+        CHECK(seeded.entryCount == 1);
+        if (seeded.entryCount == 1) {
+            byteCap = seeded.sharedBytes +
+                      (seeded.bytes - seeded.sharedBytes) * (frames.size() / 2);
         }
     }
     if (!registry->SetWarmRange(rig, frames)) {
@@ -3557,6 +3931,9 @@ TestStackFullRangeCursorWarmsEveryFrame(const std::string &examplesDir)
     CHECK(stats.completed - before.completed ==
           stats.published - before.published);
     CHECK(stats.queuedDepth == 0 && stats.running == 0);
+    if (RigExecImagingBridge *bridge = registry->GetBridge(rig)) {
+        bridge->GetFrameCache()->SetByteCap(byteCap);
+    }
     const RigExecFrameCacheStats cacheStats = registry->GetFrameCacheStats(rig);
     CHECK(cacheStats.bytes <= byteCap);
     CHECK(cacheStats.evictions > 0);
@@ -3967,6 +4344,65 @@ TestCarryOverRekeysCleanEntries()
     CHECK(registry->SetTime(UsdTimeCode(1.0)));
     CHECK(registry->SetTime(UsdTimeCode(2.0)));
     CHECK(registry->GetSessionEvaluationCount(rig) == pulls + 2);
+    registry->Deactivate();
+}
+
+// STAYS RETIRED. A frame an edit retired stays retired through the edits that
+// follow it: one that reaches nothing in the rig must not carry the pose from
+// before the first edit into the key of the pose after it. With nothing
+// animated, every frame shares that key.
+void
+TestUnrelatedEditKeepsRetiredFramesRetired()
+{
+    std::printf("progress: TestUnrelatedEditKeepsRetiredFramesRetired\n");
+    std::fflush(stdout);
+    SetEnv("RIGEXEC_FRAME_CACHE", "on");
+    SetEnv("RIGEXEC_FRAME_CACHE_VERIFY", "0");
+    if (RigExecFrameCacheModeFromEnvironment() == RigExecFrameCacheMode::Off) {
+        return;
+    }
+    const SdfPath rig("/Asset/Rig");
+    const SdfPath moved("/Asset/Geom/Mesh_0");
+    const SdfPath other("/Asset/Geom/Other");
+    UsdStageRefPtr stage = MakeTinyRig(/*staticY=*/true);
+    stage->DefinePrim(other, TfToken("Mesh"));
+    UsdAttribute tx =
+        stage->GetAttributeAtPath(SdfPath("/Asset/Rig/AlongX.avars:tx"));
+    UsdAttribute ty =
+        stage->GetAttributeAtPath(SdfPath("/Asset/Rig/AlongY.avars:ty"));
+    tx.Clear();
+    tx.Set(10.0);
+
+    const RigExecImagingRegistry::Ptr registry =
+        RigExecImagingRegistry::ForStage(stage, /* create = */ true);
+    CHECK(registry);
+    if (!registry) {
+        return;
+    }
+    std::vector<std::string> errors;
+    CHECK(registry->Activate(stage, rig, UsdTimeCode(1.0), &errors));
+
+    double pose = 20.0;
+    for (const SdfPath &hidden : {other, moved}) {
+        for (const double frame : {1.0, 2.0, 3.0}) {
+            CHECK(registry->SetTime(UsdTimeCode(frame)));
+        }
+        const _GenerationGeometry before =
+            _CaptureGeometry(registry->GetStore()->Get());
+        ty.Set(pose += 5.0);
+        const _GenerationGeometry posed =
+            _CaptureGeometry(registry->GetStore()->Get());
+        CHECK(!posed.points.empty());
+        CHECK(!_SameGeometry(before, posed));
+        stage->GetPrimAtPath(hidden)
+            .GetAttribute(TfToken("visibility"))
+            .Set(TfToken("invisible"));
+        for (const double frame : {3.0, 2.0, 1.0}) {
+            CHECK(registry->SetTime(UsdTimeCode(frame)));
+            CHECK(_SameGeometry(posed,
+                                _CaptureGeometry(registry->GetStore()->Get())));
+        }
+    }
     registry->Deactivate();
 }
 
@@ -4993,7 +5429,7 @@ TestClearWhileWarmingKeepsCacheEmpty()
     }
     const RigExecFrameGeneration gen = registry->CurrentFrameGeneration(rig);
 
-    // A gated burst: both pool workers block running while the rest of the
+    // A gated burst: the pool workers block running while the rest of the
     // burst queues behind them.
     _PublishGate gate;
     const size_t enqueued = registry->OnEditCommitted(_GatedKernel(&gate));
@@ -7148,7 +7584,11 @@ main(int argc, char **argv)
     TestCacheOffMatchesCacheOn();
     TestStaticControlEditInvalidatesCachedFrames();
     TestARestEditIsNotServedStale();
+    TestAChangedConstantIsNotServedStale();
     TestAnAnimatedRestRigServesWarmedHits();
+    TestTheByteCapComesFromTheEnvironment();
+    TestWarmingStopsAtTheByteCap();
+    TestRepeatedEditsStayUnderTheByteCap();
     TestCaptureIndexHitDropsCompiledRigEagerly();
     TestOverlayChangeClearsCache();
     TestPlaybackBypassesCache(scratch);
@@ -7164,6 +7604,7 @@ main(int argc, char **argv)
     TestFrameStatesEvictionRetires();
     TestSamplingBudgetShapesTriggers();
     TestWarmRangeCursorSkipsVisited();
+    TestPlaybackWarmsAhead();
     TestConnectedSpaceRigWarmsRange();
     TestAffineProvidersAndExternalMoversWarmFrozen();
     TestWarmFrameStreaks();
@@ -7196,6 +7637,7 @@ main(int argc, char **argv)
     TestConnectedChainSourceRetiresFrames(examplesDir);
     TestWrinkleParameterEditsRetireAndRewarm();
     TestCarryOverRekeysCleanEntries();
+    TestUnrelatedEditKeepsRetiredFramesRetired();
     TestScopedCancelDropsOldJobsOnTokenMismatch();
     TestRunningFirstFillEditDropsOldResult();
     TestEditOneControlRetiresAndRewarms();

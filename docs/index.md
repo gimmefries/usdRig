@@ -17,7 +17,9 @@ Storm viewport with the rig guides on.
 | ![Tutorial: a rolling ball rig](../icons/concept.png) | [Tutorial: a rolling ball rig](concepts/tutorial-rolling-ball.md) | Hand-build a rolling ball in usdview and Noodles, with a complete video and a screenshot for every step. |
 | ![Compression-driven wrinkles](../icons/concept.png) | [Compression-driven wrinkles](concepts/wrinkle-deformation.md) | How compression and a stable fold guide produce quasistatic wrinkles, with pins, attachment bounds, and local collision planes. |
 | ![Secondary motion and cloth](../icons/concept.png) | [Secondary motion and cloth](concepts/secondary-motion.md) | How the harmonics constraint and the cloth mover read the frames before the current one, inside the one evaluation loop, live, in background caches and in .rigexec playback. |
+| ![Soft modification](../icons/concept.png) | [Soft modification](concepts/soft-modification.md) | A handle that moves, turns and scales a round patch of a surface about its own pivot, from a sphere weight and three matrix movers. |
 | ![RigLogic behaviours](../icons/concept.png) | [RigLogic behaviours](concepts/riglogic.md) | RigLogic's radial-basis solvers, ML morph deformer and animated maps in RigExec, where each one comes from, and the examples that show them. |
+| ![Proxy avars](../icons/concept.png) | [Proxy avars](concepts/proxy-avars.md) | One animated value shown on several controls, authored as a single connection, and what a host does when an animator edits it. |
 | ![External mover plugins](../icons/concept.png) | [External mover plugins](concepts/external-movers.md) | Build and register point movers from a separate repository as op plugins for native, frozen and .rigexec evaluation. |
 | ![Live evaluator inspection](../icons/concept.png) | [Live evaluator inspection](concepts/live-evaluator-inspection.md) | Read an imaging session's operation graph and per-operation thread timings, optionally through the rigExec_viz tool. |
 | ![Paths and walking](../icons/concept.png) | [Paths and walking](concepts/paths.md) | Drive a rig along a BasisCurves path by arc length, author and edit the path, and steer a baked program with a moving window. |
@@ -51,6 +53,7 @@ Storm viewport with the rig guides on.
 |---|---|---|
 | ![FK Chain](../icons/fk_chain.png) | [FK Chain](nodes/fk_chain.md) | Composes per-control local animation down a joint hierarchy. |
 | ![Two-Bone IK](../icons/two_bone_ik.png) | [Two-Bone IK](nodes/two_bone_ik.md) | Aims a two-segment limb at an effector with pole-vector control. |
+| ![Spring IK](../icons/spring_ik.png) | [Spring IK](nodes/spring_ik.md) | Folds a leg of three segments or more at an effector, its inner joints sharing the bend. |
 | ![Spline IK](../icons/spline_ik.png) | [Spline IK](nodes/spline_ik.md) | Lays a joint chain along a curve built from three controls. |
 | ![Blend Point Frames](../icons/blend_point_frames.png) | [Blend Point Frames](nodes/blend_point_frames.md) | Blends two solver poses per joint under one weight. |
 | ![Twist Distribution](../icons/twist_distribution.png) | [Twist Distribution](nodes/twist_distribution.md) | Unwinds roll between two frames across N interpolated frames. |
@@ -139,6 +142,7 @@ Storm viewport with the rig guides on.
 | | Node | Does |
 |---|---|---|
 | ![Surface Projector](../icons/concept.png) | [Surface Projector](nodes/surface_projector.md) | Publishes a frame riding a deforming surface to its shader, as a matrix primvar. |
+| ![Driven Visibility](../icons/concept.png) | [Driven Visibility](nodes/driven_visibility.md) | API schema that lets a rig show and hide a Gprim: a property mover writes `rigExec:visible` and zero hides the prim. |
 
 ## Interface
 
