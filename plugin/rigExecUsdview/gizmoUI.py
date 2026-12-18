@@ -148,7 +148,7 @@ class GizmoController(QtCore.QObject):
         view = StageView(usdviewApi)
         self._view = view
         self._viewDestroyed = False
-        self._switchingLimbs = False
+        self._switchingLimbs = 0
         self._connections = []
         self._controlPicking = self.overlay = self.statusBar = self.toolbar = None
         self._releaseHover = None
@@ -1397,13 +1397,7 @@ class GizmoController(QtCore.QObject):
         self._hover = None
         if self._ClearEditFrame():
             self._frame = self.usdviewApi.frame
-        # Selecting the half a limb is not driving with switches to it, matched;
-        # its commit notice must not re-resolve: the refresh below covers both.
-        self._switchingLimbs = True
-        try:
-            self._SwitchPresentedLimbs()
-        finally:
-            self._switchingLimbs = False
+        self._SwitchPresentedLimbs()
         self.RefreshTarget()
 
     def _onFrameChanged(self, frame):
@@ -1479,7 +1473,8 @@ class GizmoController(QtCore.QObject):
             self._solverPosed.InvalidateResynced(resynced)
         if changed:
             self._solverPosed.InvalidateChanged(changed)
-        if getattr(self, "_switchingLimbs", False):
+        # The limb switch's own edit: its caller refreshes the target once.
+        if self._switchingLimbs:
             return
         # A missing target may be exactly what this notice creates, and a
         # SELECTION that no longer matches needs the full re-resolve --
@@ -2845,8 +2840,16 @@ class GizmoController(QtCore.QObject):
         driving with: switch that limb to it, matched (ikfkMatch), as its
         own undo entry, so the control drives from where it is drawn.
         False when no selected control is presented, or no values could
-        be read.
+        be read. The switch's commit notice does not re-resolve the
+        target: the caller refreshes it once.
         """
+        self._switchingLimbs += 1
+        try:
+            return self._SwitchPresentedLimbsNow()
+        finally:
+            self._switchingLimbs -= 1
+
+    def _SwitchPresentedLimbsNow(self):
         stage = self.usdviewApi.stage
         prims = self._SelectedPrims() if stage else []
         if not prims:
