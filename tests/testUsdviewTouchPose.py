@@ -232,6 +232,13 @@ def _SendHover(view, x, y, ratio):
     QtWidgets.QApplication.sendEvent(view, event)
 
 
+def _UsdviewPicks(view, x, y):
+    """The prim usdview's own pick finds at a PHYSICAL pixel, or None."""
+    inImage, frustum = view.computePickFrustum(x, y)
+    hits = view.pick(frustum) if inImage else []
+    return str(hits[0].hitPrimPath) if len(hits) else None
+
+
 def _SessionFingerprint(stage):
     """Everything the session layer holds, as one comparable string.
 
@@ -396,16 +403,23 @@ def testUsdviewInputFunction(appController):
     # ...and now the KNOWN-face check the brief asks for, the other way
     # round: project one of this region's faces and require the cast at
     # that pixel to land back in the same region. Projection and casting
-    # are independent code paths, so agreeing is evidence.
+    # are independent code paths, so agreeing is evidence. usdview's own
+    # pick must land on the mesh there too: a control curve drawn over the
+    # skin (a pole vector the FK pose presents) would take the presses
+    # the later steps hand to usdview.
     face = None
+    nearest = None
     for candidate in region.faces[::max(1, len(region.faces) // 24)]:
         projected = viewport.Project(touchModel.FaceCentroid(int(candidate)))
         if projected is None:
             continue
         got, _f = controller.RegionAt(projected[0], projected[1])
-        if got is not None and got.index == region.index:
-            face, pixel = int(candidate), projected
-            break
+        if got is None or got.index != region.index or \
+                _UsdviewPicks(view, projected[0], projected[1]) != MESH:
+            continue
+        distance = (projected[0] - cx) ** 2 + (projected[1] - cy) ** 2
+        if nearest is None or distance < nearest:
+            face, pixel, nearest = int(candidate), projected, distance
     _Check(face is not None,
            "a face of %s projects to a pixel that casts back to it"
            % region.label)
