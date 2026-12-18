@@ -44,6 +44,9 @@
 #     ~2.33 s an authored edit inside the rig costs on the next evaluate;
 #   * SAVE rewrites the touch layer and leaves the rig file alone, and
 #     what comes back off disk is what was painted;
+#   * skin behind a mesh with no touch regions (a prop) is HIDDEN: no
+#     hover, no paint, no box-select, and a click there is consumed
+#     without selecting the prop; removing the prop is seen at once;
 #   * turning TouchPose OFF gives usdview its picking back completely --
 #     the same click then selects `body_geo` as it always did. A mode
 #     that leaves the viewport subtly broken behind it is worse than no
@@ -56,7 +59,7 @@ import os
 import sys
 import time
 
-from pxr import Gf, Sdf, UsdGeom, UsdShade, UsdUtils
+from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, UsdUtils
 from pxr.Usdviewq.qt import QtCore, QtGui, QtWidgets
 
 MESH = "/Biped/Geom/body_geo"
@@ -1546,6 +1549,62 @@ def testUsdviewInputFunction(appController):
                "and above all NOT selecting the mesh: %s" % chosen)
         print("TouchPose: unpainted skin at %s consumed the click and left "
               "the selection at %s" % (bareSpot, chosen))
+
+    # --- 8b. skin behind a prop is hidden -------------------------------
+    #
+    # A plate on the session layer, halfway between the camera and the
+    # region at `pixel`. Removed again before step 9.
+    selection.clearPrims()
+    appController._processEvents()
+    cleared = [str(p.GetPath()) for p in selection.getPrims()
+               if p and p.IsValid()]
+    behind = controller.RegionAt(pixel[0], pixel[1])[0]
+    _Check(behind is not None, "a region is under %s" % (pixel,))
+    origin, direction = controller.RayAt(pixel[0], pixel[1])
+    hitModel = [m for m in controller._models if behind in m.regions][0]
+    _face, depth = hitModel.Cast(origin, direction)
+    axis = Gf.Vec3d(*direction).GetNormalized()
+    centre = Gf.Vec3d(*origin) + axis * (depth * 0.5)
+    side = Gf.Cross(axis, Gf.Vec3d(0, 1, 0))
+    if side.GetLength() < 1e-6:
+        side = Gf.Cross(axis, Gf.Vec3d(1, 0, 0))
+    side = side.GetNormalized() * (depth * 0.02)
+    up = Gf.Cross(side, axis).GetNormalized() * (depth * 0.02)
+    plate = Sdf.Path("/TouchPoseOccluderTest")
+    with Usd.EditContext(stage, stage.GetSessionLayer()):
+        mesh = UsdGeom.Mesh.Define(stage, plate)
+        mesh.CreatePointsAttr([Gf.Vec3f(*(centre - side - up)),
+                               Gf.Vec3f(*(centre + side - up)),
+                               Gf.Vec3f(*(centre + side + up)),
+                               Gf.Vec3f(*(centre - side + up))])
+        mesh.CreateFaceVertexCountsAttr([4])
+        mesh.CreateFaceVertexIndicesAttr([0, 1, 2, 3])
+        mesh.CreateDoubleSidedAttr(True)
+    appController._processEvents()
+    _Check(controller.Hover(pixel[0], pixel[1]) is None,
+           "behind the plate the region does not light")
+    consumed = _SendClick(view, pixel[0], pixel[1], viewport.ratio)
+    appController._processEvents()
+    chosen = [str(p.GetPath()) for p in selection.getPrims()
+              if p and p.IsValid()]
+    _Check(consumed and chosen == cleared,
+           "a click behind the plate is consumed and selects nothing: "
+           "consumed %s, %s" % (consumed, chosen))
+    band = (pixel[0] - 3, pixel[1] - 3, pixel[0] + 3, pixel[1] + 3)
+    _Check(not any(r is behind for r in controller.RegionsInBand(*band)),
+           "a box around the hidden region does not catch it")
+    _Check(controller.Paint(pixel[0], pixel[1], erase=True) == 0,
+           "a brush dab behind the plate erases nothing")
+    with Usd.EditContext(stage, stage.GetSessionLayer()):
+        stage.RemovePrim(plate)
+    appController._processEvents()
+    _Check(controller.Hover(pixel[0], pixel[1]) is behind,
+           "with the plate removed the region lights again, no reload")
+    _Check(any(r is behind for r in controller.RegionsInBand(*band)),
+           "and a box catches it again")
+    controller.Hover(-1, -1)
+    print("TouchPose: a plate in front of %s hid it from hover, click, "
+          "box and brush" % behind.label)
 
     # --- 9. turning it OFF gives usdview its picking back ---------------
     controller.SetActive(False)
