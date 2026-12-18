@@ -266,7 +266,7 @@ def _PreviewModule():
 
 def HoverPickerOwns(event, usdviewApi=None):
     """True when `usdviewApi`'s session's hover picker takes this mouse
-    press (a button, a tab handle or the opacity knob is under it) or is
+    event (a button, a tab handle or the opacity knob is under it) or is
     mid-drag. READ-ONLY, through pickerHoverUI.Owns; any failure answers
     False."""
     try:
@@ -1816,10 +1816,11 @@ class TouchPoseController(QtCore.QObject,
                 self._PollDrag()
                 return False
             x, y = self._Position(event)
-            if GizmoOwns(x, y, self._Ratio(), self._api):
-                # The gizmo is drawing its own pre-selection highlight on
-                # this pixel; lighting a region behind it as well reads
-                # as two things being aimed at.
+            if HoverPickerOwns(event, self._api) or \
+                    GizmoOwns(x, y, self._Ratio(), self._api):
+                # The picker or the gizmo is drawn on this pixel; lighting
+                # a region behind it as well reads as two things being
+                # aimed at.
                 if self._ClearHover():
                     self._Redraw()
                 self._hover = None

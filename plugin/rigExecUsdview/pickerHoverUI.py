@@ -845,15 +845,17 @@ def GetController(usdviewApi):
 
 
 def Owns(event, usdviewApi=None):
-    """True when the session's hover picker takes this mouse press, or is
-    in the middle of a drag of its own.
+    """True when the session's hover picker takes this mouse event: a
+    press it would claim, a hover or move over a button, a handle or the
+    knob, or anything while a drag of its own is running.
 
-    For the other stage-view filters (the gizmo's marquee, TouchPose): the
-    picker is drawn on top of the viewport, so a press on it is the
-    picker's. Its filter may run after theirs -- Qt runs the most recently
-    installed filter first -- and a marquee armed on the press would then
-    swallow the drag the picker needs to move a tab or fade it. Never
-    builds a picker; any failure answers False.
+    For the other stage-view filters (the gizmo's marquee and hover,
+    TouchPose): the picker is drawn on top of the viewport, so the
+    pixels under it are the picker's. Its filter may run after theirs --
+    Qt runs the most recently installed filter first -- and a marquee
+    armed on the press would then swallow the drag the picker needs to
+    move a tab or fade it. Never builds a picker; any failure answers
+    False.
     """
     try:
         controller = GetController(usdviewApi)
@@ -862,7 +864,14 @@ def Owns(event, usdviewApi=None):
         if event.type() in (QtCore.QEvent.MouseButtonPress,
                             QtCore.QEvent.MouseButtonDblClick):
             return controller.OwnsPress(event)
-        return controller.IsShown() and controller.IsGestureActive()
+        if not controller.IsShown():
+            return False
+        if controller.IsGestureActive():
+            return True
+        if event.type() in (QtCore.QEvent.HoverMove,
+                            QtCore.QEvent.MouseMove):
+            return controller.Hit(_EventPoint(event)) is not None
+        return False
     except Exception:
         return False
 

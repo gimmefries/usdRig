@@ -1522,7 +1522,8 @@ class GizmoController(QtCore.QObject):
         # view hold focus, so they arrive through the application-level
         # ViewportHotkeyFilter instead.
         if kind == QtCore.QEvent.HoverMove:
-            self._UpdateHover(self._Position(event))
+            self._UpdateHover(None if self._HoverPickerOwns(event)
+                              else self._Position(event))
             return False
         if kind in (QtCore.QEvent.Leave, QtCore.QEvent.HoverLeave):
             self._UpdateHover(None)
@@ -1534,7 +1535,9 @@ class GizmoController(QtCore.QObject):
             # into this and it claims nothing.
             self._DropTypingFocus()
             if self._HoverPickerOwns(event):
-                # Qt runs this filter first: a marquee would eat its drag.
+                # The hover picker is drawn over everything, handles
+                # included: its press arms neither a drag nor a marquee
+                # here, or the marquee would eat the picker's drag.
                 return False
             return self._OnPress(event)
         if kind == QtCore.QEvent.MouseMove:
@@ -1637,7 +1640,8 @@ class GizmoController(QtCore.QObject):
             return False
         if event.buttons():
             return False              # a camera or picking drag
-        self._UpdateHover(self._Position(event))
+        self._UpdateHover(None if self._HoverPickerOwns(event)
+                          else self._Position(event))
         return False
 
     def _UpdateHover(self, point):
@@ -1754,7 +1758,8 @@ class GizmoController(QtCore.QObject):
             return False
 
     def _HoverPickerOwns(self, event):
-        """True when this session's hover picker takes `event`, a press."""
+        """True when this session's hover picker takes `event`, a press
+        or a hover over its buttons, tab handles or opacity knob."""
         try:
             import pickerHoverUI
             return bool(pickerHoverUI.Owns(event, self.usdviewApi))

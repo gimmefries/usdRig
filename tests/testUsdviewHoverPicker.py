@@ -13,6 +13,9 @@
 #     them about it, double-clicking collapses and expands the tab;
 #   * middle-dragging a button fades that tab only, and the corner knob
 #     fades every tab;
+#   * a press or hover on the picker arms no gizmo marquee and lights no
+#     gizmo handle, even when the gizmo's filter runs first, and empty
+#     viewport still does both;
 #   * hovering a button lights it and hovering a handle names its tab;
 #   * P shows and hides it;
 #   * the layout is saved per user and comes back as it was left;
@@ -160,6 +163,12 @@ def _GizmoMarqueeStandsDown(appController, api, view, mouse, controller,
     view.installEventFilter(gizmo)
 
     selection = _Selected(api)
+    hover = QtGui.QHoverEvent(QtCore.QEvent.HoverMove,
+                              QtCore.QPointF(firstLayout.x, firstLayout.y),
+                              QtCore.QPointF(firstLayout.x, firstLayout.y))
+    gizmo.eventFilter(view, hover)
+    _Check(gizmo._hoverPoint is None,
+           "hovering a picker handle lights no gizmo handle")
     press = _Event(view, QtCore.QEvent.MouseButtonPress,
                    (firstLayout.x, firstLayout.y))
     _Check(not gizmo.eventFilter(view, press) and
@@ -194,20 +203,33 @@ def _GizmoMarqueeStandsDown(appController, api, view, mouse, controller,
     import pickerHoverUI
     pickerHoverUI.SaveLayout(controller.Layout())
 
-    # Off the picker the gizmo's marquee still arms as before.
+    # Off the picker the gizmo's marquee still arms as before. Nothing
+    # selected, so no gizmo handle can take the press instead.
+    stage = api.stage
+    api.ClearPrimSelection()
+    appController._processEvents()
+    _Check(not gizmo.Handles(), "no selection draws no gizmo handles")
     empty = (view.width() * 0.5, view.height() * 0.5)
     while controller.Hit(empty) is not None:
         empty = (empty[0] + 37.0, empty[1] + 23.0)
+    hover = QtGui.QHoverEvent(QtCore.QEvent.HoverMove,
+                              QtCore.QPointF(*empty), QtCore.QPointF(*empty))
+    gizmo.eventFilter(view, hover)
+    _Check(gizmo._hoverPoint is not None,
+           "hovering empty viewport still reaches the gizmo")
     press = _Event(view, QtCore.QEvent.MouseButtonPress, empty)
     gizmo.eventFilter(view, press)
-    tool = gizmo.Tool() if hasattr(gizmo, "Tool") else None
-    if tool == gizmoUI.TOOL_SELECT or not gizmo.Handles():
-        _Check(gizmo.IsMarqueePending(),
-               "a press on empty viewport still arms the gizmo marquee")
-    gizmo.CancelGesture() if hasattr(gizmo, "CancelGesture") else None
+    _Check(gizmo.IsMarqueePending(),
+           "a press on empty viewport still arms the gizmo marquee")
+    gizmo.CancelGesture()
     release = _Event(view, QtCore.QEvent.MouseButtonRelease, empty,
                      buttons=QtCore.Qt.NoButton)
     QtWidgets.QApplication.sendEvent(view, release)
+    for path in sorted(selection):
+        api.AddPrimToSelection(stage.GetPrimAtPath(path))
+    # The picker's filter newest again, as the later steps expect.
+    view.removeEventFilter(controller)
+    view.installEventFilter(controller)
     appController._processEvents()
 
 
