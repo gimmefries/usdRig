@@ -1535,9 +1535,7 @@ class GizmoController(QtCore.QObject):
             # into this and it claims nothing.
             self._DropTypingFocus()
             if self._HoverPickerOwns(event):
-                # The hover picker is drawn over everything, handles
-                # included: its press arms neither a drag nor a marquee
-                # here, or the marquee would eat the picker's drag.
+                # Drawn over everything: a marquee would eat its drag.
                 return False
             return self._OnPress(event)
         if kind == QtCore.QEvent.MouseMove:
@@ -1758,8 +1756,7 @@ class GizmoController(QtCore.QObject):
             return False
 
     def _HoverPickerOwns(self, event):
-        """True when this session's hover picker takes `event`, a press
-        or a hover over its buttons, tab handles or opacity knob."""
+        """True when this session's hover picker takes `event`."""
         try:
             import pickerHoverUI
             return bool(pickerHoverUI.Owns(event, self.usdviewApi))
@@ -2840,14 +2837,9 @@ class GizmoController(QtCore.QObject):
         return True
 
     def _SwitchPresentedLimbs(self):
-        """
-        Selecting (or grabbing) a control of the half a limb is not
-        driving with: switch that limb to it, matched (ikfkMatch), as its
-        own undo entry, so the control drives from where it is drawn.
-        False when no selected control is presented, or no values could
-        be read. The switch's commit notice does not re-resolve the
-        target: the caller refreshes it once.
-        """
+        """Switch a selected control's limb to the half it is drawn on,
+        matched, as its own undo entry; False when nothing switched. Its
+        commit notice does not re-resolve: the caller refreshes once."""
         self._switchingLimbs += 1
         try:
             return self._SwitchPresentedLimbsNow()
