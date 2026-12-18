@@ -195,10 +195,17 @@ this chain.
 The chain's own plugin applies upstream plugins itself, before its first
 filter. An upstream plugin is an `HdSceneIndexPlugin`, registered with
 `HdSceneIndexPluginRegistry::Define` and for no renderer, whose plugInfo type
-entry carries:
+entry carries `rigExecUpstream` next to the `displayName` and integer
+`priority` that Hd needs before it registers any scene index plugin (a type
+without them is skipped with "type information incomplete"):
 
 ```json
-"rigExecUpstream": {"order": 100}
+"MyInputSceneIndexPlugin": {
+    "bases": ["HdSceneIndexPlugin"],
+    "displayName": "My inputs",
+    "priority": 0,
+    "rigExecUpstream": {"order": 100}
+}
 ```
 
 Plugins apply in ascending `order`, then by type name. Each receives
