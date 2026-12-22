@@ -749,10 +749,13 @@ it. Nothing but that one control is keyed.""",
             "differ when the rest chain is not itself the rest curve — a "
             "straight rest chain (like the docs example) gives identical "
             "results, a curved rest spine does not.",
-            "`inputs:minLengthRatio` floors the chain: below that fraction of "
-            "the rest root→end chord the end CVs are held that far ahead of cv0 "
-            "along the root's posed chain axis, so an end control driven down "
-            "onto its root cannot fold the curve back through it. The biped "
+            "`inputs:minLengthRatio` floors the chain: when the root→end chord "
+            "is squashed below that fraction of its rest length, the end CVs "
+            "are lifted along the root's posed chain axis just far enough to "
+            "restore it, so an end control driven down onto its root cannot "
+            "fold the curve back through it. It reads the chord's length, not "
+            "its direction: a bend of any size at full length leaves the curve "
+            "on its controls. The biped "
             "spine and neck both run at 0.5; the default 0 switches it off.",
         ],
         "see_also": [
