@@ -450,12 +450,21 @@ PoseCvs(const Rest &rest, const Controls &controls, const Params &params,
     if (haveAxis)
         rootAxis.Normalize();
 
+    // Length floor on the chord's length, not its direction: a squashed
+    // chord is lifted along the root's axis by the least t >= 0 with
+    // |chord + t * axis| = floor (cv2 rides with cv3); a bend is left alone.
     if (params.minLengthRatio > 0.0 && haveAxis) {
-        const RigExecScratch minAlong =
+        const RigExecScratch minLength =
             RigExecScratch(params.minLengthRatio) * restChordLength;
-        const RigExecScratch along = RrDot((*cvs)[3] - (*cvs)[0], rootAxis);
-        if (along < minAlong) {
-            const ScratchVec lift = rootAxis * (minAlong - along);
+        const ScratchVec chord = (*cvs)[3] - (*cvs)[0];
+        const RigExecScratch length2 = RrDot(chord, chord);
+        if (length2 < minLength * minLength) {
+            const RigExecScratch along = RrDot(chord, rootAxis);
+            const RigExecScratch t =
+                -along + std::sqrt(std::max(RigExecScratch(0.0),
+                                            along * along - length2 +
+                                                minLength * minLength));
+            const ScratchVec lift = rootAxis * t;
             (*cvs)[2] += lift;
             (*cvs)[3] += lift;
         }

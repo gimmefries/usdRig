@@ -1112,6 +1112,46 @@ TestMinLengthFloor()
             }
         }
     }
+    // A bend is not a squash: the end and mid swung about the root at full
+    // length, to the side, past it and back down beside it (the chest
+    // bent forward 160 degrees), keep cv3 on the end control and solve
+    // bit-for-bit as without the floor, though the chord points away from
+    // the root's axis.
+    for (double degrees : {90.0, 120.0, 160.0, 180.0}) {
+        const RrVec3r z(0, 0, 1);
+        RigExecSplineIkControls c = rig.controls;
+        c.mid = Moved(rig.controls.mid, z, 0.5 * degrees, RrVec3r(0.0));
+        c.end = Moved(rig.controls.end, z, degrees, RrVec3r(0.0));
+        RigExecSplineIkParams params;
+        params.minLengthRatio = 0.5;
+        RigExecSplineIkResult with, without;
+        RigExecSolveSplineIk(rig.rest, c, params, &with);
+        RigExecSolveSplineIk(rig.rest, c, {}, &without);
+        CHECK(Near(with.cvs[3], c.end.points[0], RigExecTestTol::Reconstruct));
+        for (int k = 0; k < 4; ++k)
+            CHECK(with.cvs[k] == without.cvs[k]);
+        for (size_t i = 0; i < with.joints.size(); ++i) {
+            for (int k = 0; k < 4; ++k) {
+                CHECK(with.joints[i].frame.points[k] ==
+                      without.joints[i].frame.points[k]);
+            }
+        }
+    }
+    // A squash with a sideways lean: the lift along the root's axis is
+    // the least that restores the floor's chord length.
+    {
+        RigExecSplineIkControls c = pushed(4.5);
+        for (RrVec3r &p : c.end.points)
+            p += RrVec3r(1.0, 0.0, 0.0);
+        RigExecSplineIkParams params;
+        params.minLengthRatio = 0.5;
+        RigExecSplineIkResult r;
+        CHECK(RigExecSolveSplineIk(rig.rest, c, params, &r));
+        CHECK(Near((r.cvs[3] - r.cvs[0]).GetLength(), 3.0,
+                   RigExecTestTol::Reconstruct));
+        CHECK(Near(r.cvs[3][0], 1.0, RigExecTestTol::Reconstruct));
+        CHECK(r.cvs[3][1] > 1.5);
+    }
     // The axis is the ROOT's posed chain axis: turn every control 90
     // degrees about Z (chain now along -X) and push the end 4.5 back along
     // it; the floor lifts along -X, not world Y.
