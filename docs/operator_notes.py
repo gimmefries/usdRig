@@ -744,10 +744,13 @@ it. Nothing but that one control is keyed.""",
             "differ when the rest chain is not itself the rest curve — a "
             "straight rest chain (like the docs example) gives identical "
             "results, a curved rest spine does not.",
-            "`inputs:minLengthRatio` floors the chain: below that fraction of "
-            "the rest root→end chord the end CVs are held that far ahead of cv0 "
-            "along the root's posed chain axis, so an end control driven down "
-            "onto its root cannot fold the curve back through it. The biped "
+            "`inputs:minLengthRatio` floors the chain: when the root→end chord "
+            "is squashed below that fraction of its rest length, the end CVs "
+            "are lifted along the root's posed chain axis just far enough to "
+            "restore it, so an end control driven down onto its root cannot "
+            "fold the curve back through it. It reads the chord's length, not "
+            "its direction: a bend of any size at full length leaves the curve "
+            "on its controls. The biped "
             "spine and neck both run at 0.5; the default 0 switches it off.",
         ],
         "see_also": [
@@ -2637,6 +2640,26 @@ radius). Each pose weight lifts one bar of a meter, so the three solves can be
 compared at a glance; open it with
 `bin\launch_usdview.bat docs\examples\pose_interpolator_riglogic.usda`.""",
         "tips": [
+            "To reproduce a source rig whose poses carry a falloff, use the "
+            "falloff-width solve with a constant term: `rigExec:angleMetric = "
+            "\"axis\"`, `rigExec:constantTerm = 1`, `rigExec:normalize = 0`, and "
+            "on every pose `rigExec:rotationRadius = pi * falloff` for a swing "
+            "or `2 * pi * falloff` for a twist. The widths are then read from "
+            "the falloff, not fitted. A source interpolator that blends "
+            "linearly is the `distance` kernel with a radius of pi (swing) or "
+            "2 pi (twist), or for a translation driver the largest distance "
+            "between two poses. Fit the widths (`rbf_fit_width`) only where "
+            "no falloff is known.",
+            "The `multiquadric` and `distance` kernels grow with distance, so "
+            "a weight is not local to its pose: far from every pose the "
+            "weights keep changing instead of fading. They need a positive "
+            "radius on every pose, the pose solver only (a RigLogic solve "
+            "refuses them), and `rbf_fit_width` refuses `distance`, whose "
+            "weights do not depend on a shared width.",
+            "Under `rigExec:angleMetric = \"axis\"` a twist is the signed angle "
+            "about the twist axis from the driver's rest, in (-180, 180] "
+            "degrees, and is not taken the short way round: a driver that "
+            "twists past half a turn jumps to the other end of the range.",
             "Author a non-zero `rigExec:rotationRadius` on every pose, roughly the "
             "angle between neighbouring poses. A per-pose zero is used literally "
             "rather than fitted (`rbf.cpp:969-978`, `rbf.cpp:399-405`), and an "
@@ -2750,6 +2773,9 @@ the arm straight and through the 40-degree hold, 0.529 at frame 1012
 halfway to the second hold, and 1.000 from frame 1015, when the elbow
 reaches the pose exactly.""",
         "tips": [
+            "Under the falloff-width solve the radius is the pose's falloff: "
+            "`pi * rigExec:falloff` for a swing, `2 * pi * rigExec:falloff` "
+            "for a twist. See the interpolator's notes.",
             "Author a non-zero `rigExec:rotationRadius` by hand. The evaluator "
             "hands the per-pose radii straight to the solver, and a width of "
             "zero makes every non-zero distance infinite, so the pose's kernel "

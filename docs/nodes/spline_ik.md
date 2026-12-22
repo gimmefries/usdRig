@@ -208,11 +208,15 @@ is applied on top.
 *Type:* `double`. *Default:* `0`.
 
 Length floor as a fraction of the rest root->end chord; 0
-switches it off. Below it the end CVs (cv2, cv3) are held that far
-ahead of cv0 along the root control's posed chain axis, so a chest
-or head driven down onto its root neither shrinks the chain past
-the floor nor folds it back through the root -- the end joint then
-overshoots its control. The mid control's follow point, the twist
+switches it off. It reads the chord's own length: a chord squashed
+shorter than the floor has its end CVs (cv2, cv3) lifted along the
+root control's posed chain axis by the least amount that restores
+the floor's length, so a chest or head driven down onto its root
+neither shrinks the chain past the floor nor folds it back through
+the root -- the end joint then overshoots its control. A bend of
+any size at full length (the chest swung forward, sideways or down
+beside the hips) is not a squash and leaves the curve on its
+controls. The mid control's follow point, the twist
 and the volume ratio read the control frames and are unaffected.
 The classical spline IK has no floor; this is a deliberate departure, and
 animatable per shot like every input.
@@ -284,7 +288,7 @@ python docs/render_media.py --page spline_ik
 
 - The mid control contributes translation only — its rotation and scale are ignored. It offsets from a follow point that `inputs:midFollowWeight` blends between its rest origin carried by the root control (0) and by the end control (1), so an unkeyed mid still rides between the two ends.
 - `rigExec:restLength` = `curve` makes the stretch ratio exactly 1 at rest; `chain` makes the chain span the curve exactly. The two only differ when the rest chain is not itself the rest curve — a straight rest chain (like the docs example) gives identical results, a curved rest spine does not.
-- `inputs:minLengthRatio` floors the chain: below that fraction of the rest root→end chord the end CVs are held that far ahead of cv0 along the root's posed chain axis, so an end control driven down onto its root cannot fold the curve back through it. The biped spine and neck both run at 0.5; the default 0 switches it off.
+- `inputs:minLengthRatio` floors the chain: when the root→end chord is squashed below that fraction of its rest length, the end CVs are lifted along the root's posed chain axis just far enough to restore it, so an end control driven down onto its root cannot fold the curve back through it. It reads the chord's length, not its direction: a bend of any size at full length leaves the curve on its controls. The biped spine and neck both run at 0.5; the default 0 switches it off.
 
 ## See also
 

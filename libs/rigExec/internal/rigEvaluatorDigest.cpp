@@ -202,6 +202,8 @@ TF_DEFINE_PRIVATE_TOKENS(
     ((rigExecBlendShear, SchemaAttrText::rigExecBlendShear))
     ((rigExecClampOutput, SchemaAttrText::rigExecClampOutput))
     ((rigExecDistanceMethod, SchemaAttrText::rigExecDistanceMethod))
+    ((rigExecAngleMetric, SchemaAttrText::rigExecAngleMetric))
+    ((rigExecConstantTerm, SchemaAttrText::rigExecConstantTerm))
     ((rigExecEnableRotation, SchemaAttrText::rigExecEnableRotation))
     ((rigExecEnableTranslation, SchemaAttrText::rigExecEnableTranslation))
     ((rigExecIkValue, SchemaAttrText::rigExecIkValue))
@@ -810,6 +812,8 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
                   _scalarTokens->rigExecTwistAxis,
                   _scalarTokens->rigExecRegularization,
                   _scalarTokens->rigExecNormalize,
+                  _scalarTokens->rigExecAngleMetric,
+                  _scalarTokens->rigExecConstantTerm,
                   _scalarTokens->rigExecEnableRotation,
                   _scalarTokens->rigExecEnableTranslation,
                   _scalarTokens->rigExecAllowNegativeWeights,
