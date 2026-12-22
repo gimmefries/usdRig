@@ -428,15 +428,33 @@ _SameOutputs(const RigExecRuntimeReader &a, const RigExecRuntimeReader &b)
         }
         return true;
     };
-    const auto sameProperties = [](const RigExecRuntimeReader &x,
-                                   const RigExecRuntimeReader &y) {
+    // The member the tag names: the others are not set, and the matrix then
+    // holds whatever was there.
+    const auto sameValue = [](const RrPropertyValue &x,
+                              const RrPropertyValue &y) {
+        if (x.tag != y.tag)
+            return false;
+        switch (x.tag) {
+        case RrPropertyValue::Tag::Float:
+            return x.f32 == y.f32;
+        case RrPropertyValue::Tag::Double:
+            return x.f64 == y.f64;
+        case RrPropertyValue::Tag::Matrix4d:
+            return x.matrix == y.matrix;
+        case RrPropertyValue::Tag::Vec3f:
+            return x.vec == y.vec;
+        }
+        return false;
+    };
+    const auto sameProperties = [&](const RigExecRuntimeReader &x,
+                                    const RigExecRuntimeReader &y) {
         const auto p = x.GetPropertyValues();
         const auto q = y.GetPropertyValues();
         if (p.size() != q.size()) {
             return false;
         }
         for (size_t i = 0; i < p.size(); ++i) {
-            if (p[i].path != q[i].path || p[i].value != q[i].value) {
+            if (p[i].path != q[i].path || !sameValue(p[i].value, q[i].value)) {
                 return false;
             }
         }
