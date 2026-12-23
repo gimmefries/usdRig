@@ -2,13 +2,31 @@
 
 A rig can bring its own viewport handles: rings on the joints, a curve through
 a tail, a slider pinned to a corner. `RigExecWidget` prims describe each handle
-as scene data, and a payload on a `RigExecControl` adds them, so a character's
-handles version, layer and ship with its rig.
+as scene data on the stage, so a character's handles version, layer and ship
+with its rig.
 
 **Status: schema only.** No host draws or drags a widget yet, and
 `RigExecWidgetAPI` on a control changes nothing in usdview. The types, their
 registration, an example and a test of the example exist, so that a host can be
 written against them. The ops below name what the first host should register.
+
+## The composed stage is the contract
+
+A host reads widgets from the composed stage and nowhere else. It does not ask
+which layer or arc brought a prim, so these all give the same widget:
+
+- a payload or a reference on a control
+- a prim authored in place
+- a flattened copy of the stage
+
+What is not composed is not there. A prim behind an unloaded payload is not on
+the composed stage, and unloading a payload also unloads the control that
+carries it. If that control poses a joint, the rig is missing a control and does
+not compile. This is intended, so a host that wants its widgets out of sight
+hides them.
+
+A `.rigexec` file is not stage data. It is a baked variation of the rig, and a
+host does not look for widgets in it.
 
 ## How a host reads one
 
@@ -32,21 +50,23 @@ through connections, so the widget never names the joint it bends:
 drag Ring2 -> callback Bend -> Tail.avars:curl2 -> joint Tail2 -> guide:source moves Ring2
 ```
 
-## What goes in the payload
+## Splitting a widget across files
 
-A payload can only target prims inside its own root. USD drops a target that
-points outside it and reports a composition error. Joints are normally outside,
-so the parts split this way:
+This is about authoring, not about reading. A payload or reference can only
+target prims inside its own root. USD drops a target that points outside it and
+reports a composition error. Joints are normally outside, so a widget kept in
+its own file is authored in two places that compose into one prim:
 
-| In the payload | In the rig |
+| In the widget's file | In the rig's USD layer |
 | --- | --- |
 | The widgets, their kind and `guide:` shape | `guide:source`, as an `over` on each widget |
-| `rigExec:widget:drives`, as avars on the payload's root prim | The avars themselves, with their `limits` |
+| `rigExec:widget:drives`, as avars on the file's root prim | The avars themselves, with their `limits` |
 | `rigExec:widget:callbacks` and the callback prims | The joints' connections to those avars |
 
-USD remaps the payload's root to whichever control loads it, so
+USD remaps the file's root to whichever control brings it in, so
 `</TailRings.avars:curl1>` becomes `</BallTail/Rig/Ball/Tail.avars:curl1>`. The
-same payload works on any control that has avars with those names.
+same file works on any control that has avars with those names. A widget authored
+straight on the rig needs no split.
 
 `docs/examples/viewport_widgets.usda` is a ball with a three-joint tail:
 
@@ -80,16 +100,10 @@ because running the rest of the list would give a wrong value.
 
 ## Effect on evaluation
 
-None. The evaluator reads no widget property, and
+None. The evaluator reads no widget property.
 `tests/python/test_rigexec_viewport_widgets.py` checks that the example gives
-the same joint and control frames with its payload arcs and without them.
-
-**Keep the payloads loaded.** An unloaded payload unloads the prim that carries
-it, and the evaluator requires every control that poses a joint to be loaded.
-Unloading the payload on such a control makes the rig fail to compile with
-`failed to prepare pose provider inputs`. This is true of any payload on a
-posing control, not only one that brings widgets. Until it changes, a host
-should hide widgets rather than unload them.
+the same joint, control and geometry frames with its widgets and without them,
+and that payloads, references and a flattened copy give the same widgets.
 
 ## Not decided
 

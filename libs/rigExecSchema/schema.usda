@@ -4300,10 +4300,9 @@ class "RigExecWidgetAPI" (
     Nothing here is inferred from a prim's name or position. A prim with no
     rigExec:widget:drives target, or no live callback, cannot be dragged.
 
-    A drive or callback target authored inside a payload must stay inside
-    that payload's own prim, because USD drops a target that leaves it.
-    Drives name avars on the payload's root prim, which USD remaps to
-    whichever control loads the payload."""
+    Read from the composed stage and nowhere else. Which layer or arc
+    brought an opinion makes no difference, so a payload, a reference and
+    a prim authored in place all give the same widget."""
 )
 {
     rel rigExec:widget:drives (
@@ -4386,8 +4385,7 @@ class RigExecWidget "RigExecWidget" (
         order. With no target the widget uses its owner control's frame.
 
         Read every time the rig is evaluated, so the widget goes where the
-        joint goes. Joints usually sit outside the payload that brings the
-        widget, so the rig authors this target, not the payload."""
+        joint goes."""
     )
     uniform token guide:shape = "circle" (
         allowedTokens = ["sphere", "circle", "box", "cube", "diamond", "pyramid", "custom"]

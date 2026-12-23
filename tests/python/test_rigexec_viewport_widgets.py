@@ -1,16 +1,18 @@
 """The viewport widget schema and its example, end to end from Python.
 
-A payload on a control brings RigExecWidget prims: what to draw, which avars to
-drive and which callback answers a drag. The rig adds what each one moves with.
-No host draws them yet; what this asserts is that a host can rely on them:
+RigExecWidget prims say what to draw, what it moves with, which avars it drives
+and which callback answers a drag. No host draws them yet; what this asserts is
+that a host can rely on the composed stage for all of it:
 
   1. RigExecWidget has every guide: property RigExecControl has, with the same
      type and default, so one drawing routine serves both.
-  2. In docs/examples/viewport_widgets.usda every target survives the payload:
-     drives name avars on the owning control, callbacks name callback prims,
-     and sources name joints or controls the evaluator poses.
+  2. In docs/examples/viewport_widgets.usda every target composes: drives name
+     avars on the owning control, callbacks name callback prims, and sources
+     name joints the evaluator poses.
   3. Setting a driven avar moves the frame the widget sits on.
-  4. The widgets change no evaluated frame.
+  4. How the widgets were composed makes no difference: payloads, references
+     and a flattened stage give the same widgets and the same frames.
+  5. The widgets change no evaluated frame.
 
 Usage:
     python test_rigexec_viewport_widgets.py [schema_resources_dir]
@@ -36,7 +38,7 @@ JOINTS = ("Body", "Body/Tail1", "Body/Tail1/Tail2", "Body/Tail1/Tail2/Tail3")
 WIDGETS = {"Ring1", "Ring2", "Ring3", "Curve"}
 
 
-def _open(edits=(), payloads=True):
+def _open(edits=(), arc="payload"):
     """A private copy of the example, so edits never reach a shared layer."""
     from pxr import Sdf, Usd
 
@@ -45,14 +47,16 @@ def _open(edits=(), payloads=True):
         spec = layer.GetPrimAtPath("%s/%s" % (RIG, prim))
         arcs = spec.payloadList.prependedItems
         # An anonymous layer has no directory to resolve ./ against.
-        found = [
-            Sdf.Payload(str(EXAMPLE.parent / arc.assetPath), arc.primPath)
-            for arc in arcs
-        ]
-        assert found, prim
+        files = [str(EXAMPLE.parent / item.assetPath) for item in arcs]
+        assert files, prim
         spec.payloadList.ClearEdits()
-        if payloads:
-            spec.payloadList.prependedItems = found
+        if arc == "payload":
+            spec.payloadList.prependedItems = [Sdf.Payload(f) for f in files]
+        elif arc == "reference":
+            found = [Sdf.Reference(f) for f in files]
+            spec.referenceList.prependedItems = found
+        else:
+            assert arc is None, arc
     stage = Usd.Stage.Open(layer)
     # Over the example's keys: in its own layer a key would win.
     stage.SetEditTarget(stage.GetSessionLayer())
@@ -158,6 +162,41 @@ def _check_drives_move_sources(widgets):
             assert posed[source] != rest[source], (name, drive, source)
 
 
+def _widgets(stage):
+    """Everything a host would read, by path."""
+    found = {}
+    for prim in stage.Traverse():
+        kind = prim.GetTypeName()
+        if not kind.startswith("RigExecWidget"):
+            if not prim.HasAPI("RigExecWidgetAPI"):
+                continue
+        read = {"type": kind}
+        for attribute in prim.GetAttributes():
+            read[attribute.GetName()] = attribute.Get()
+        for relationship in prim.GetRelationships():
+            read[relationship.GetName()] = relationship.GetTargets()
+        found[prim.GetPath()] = read
+    return found
+
+
+def _check_composition_is_not_read():
+    from pxr import Usd
+
+    expected = _widgets(_open())
+    # Four widgets, the ball itself, and the three callbacks they name.
+    assert len(expected) == len(WIDGETS) + 1 + 3, sorted(expected)
+    frames = _frames(_open(), 1012)
+    flattened = Usd.Stage.Open(_open().Flatten())
+    ball = flattened.GetPrimAtPath(RIG + "/Ball")
+    assert not ball.HasAuthoredPayloads()
+    for name, stage in (
+        ("reference", _open(arc="reference")),
+        ("flattened", flattened),
+    ):
+        assert _widgets(stage) == expected, name
+        assert _frames(stage, 1012) == frames, name
+
+
 def _check_no_effect():
     tail = RIG + "/Ball/Tail.avars:"
     ball = RIG + "/Ball.avars:"
@@ -166,7 +205,7 @@ def _check_no_effect():
     for edits in ((), posed):
         for time in (1001, 1006, 1012, 1024):
             with_widgets = _frames(_open(edits), time)
-            without = _frames(_open(edits, payloads=False), time)
+            without = _frames(_open(edits, arc=None), time)
             assert with_widgets == without, time
 
 
@@ -180,8 +219,9 @@ def main():
     widgets_stage = _open()
     widgets = _check_targets(widgets_stage)
     _check_drives_move_sources(widgets)
+    _check_composition_is_not_read()
     _check_no_effect()
-    print("OK: viewport widgets resolve and leave evaluation alone")
+    print("OK: viewport widgets read from the composed stage alone")
 
 
 if __name__ == "__main__":

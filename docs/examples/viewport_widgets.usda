@@ -7,11 +7,12 @@
     and Tail, and three payloads in viewport_widgets/ add what a host draws
     and drags: a cage on the ball, one ring per tail joint, and a curve
     through the whole tail. Each payload says what its widgets look like,
-    which avars they drive and how a drag becomes values. This file says only
-    what each widget moves with, because a payload cannot name a joint
-    outside its own prim.
+    which avars they drive and how a drag becomes values. This layer says what
+    each widget moves with, because a payload cannot name a joint outside its
+    own prim.
 
-    Unload the payloads and every frame evaluates the same.
+    A host reads only the composed result, so references in place of the
+    payloads, or a flattened copy of this stage, give the same widgets.
     """
     defaultPrim = "BallTail"
     metersPerUnit = 0.01
