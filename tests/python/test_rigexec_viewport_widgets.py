@@ -1,0 +1,188 @@
+"""The viewport widget schema and its example, end to end from Python.
+
+A payload on a control brings RigExecWidget prims: what to draw, which avars to
+drive and which callback answers a drag. The rig adds what each one moves with.
+No host draws them yet; what this asserts is that a host can rely on them:
+
+  1. RigExecWidget has every guide: property RigExecControl has, with the same
+     type and default, so one drawing routine serves both.
+  2. In docs/examples/viewport_widgets.usda every target survives the payload:
+     drives name avars on the owning control, callbacks name callback prims,
+     and sources name joints or controls the evaluator poses.
+  3. Setting a driven avar moves the frame the widget sits on.
+  4. The widgets change no evaluated frame.
+
+Usage:
+    python test_rigexec_viewport_widgets.py [schema_resources_dir]
+"""
+
+import pathlib
+import sys
+
+# The environment bootstrap (USD site-packages, build-tree python directory,
+# DLL directories) is shared with the main binding test.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from test_rigexec_python import _setup_environment  # noqa: E402
+
+EXAMPLE = (
+    pathlib.Path(__file__).resolve().parents[2]
+    / "docs"
+    / "examples"
+    / "viewport_widgets.usda"
+)
+RIG = "/BallTail/Rig"
+CONTROLS = ("Ball", "Ball/Tail")
+JOINTS = ("Body", "Body/Tail1", "Body/Tail1/Tail2", "Body/Tail1/Tail2/Tail3")
+WIDGETS = {"Ring1", "Ring2", "Ring3", "Curve"}
+
+
+def _open(edits=(), payloads=True):
+    """A private copy of the example, so edits never reach a shared layer."""
+    from pxr import Sdf, Usd
+
+    layer = Sdf.Layer.OpenAsAnonymous(str(EXAMPLE))
+    for prim in ("Ball", "Ball/Tail"):
+        spec = layer.GetPrimAtPath("%s/%s" % (RIG, prim))
+        arcs = spec.payloadList.prependedItems
+        # An anonymous layer has no directory to resolve ./ against.
+        found = [
+            Sdf.Payload(str(EXAMPLE.parent / arc.assetPath), arc.primPath)
+            for arc in arcs
+        ]
+        assert found, prim
+        spec.payloadList.ClearEdits()
+        if payloads:
+            spec.payloadList.prependedItems = found
+    stage = Usd.Stage.Open(layer)
+    # Over the example's keys: in its own layer a key would win.
+    stage.SetEditTarget(stage.GetSessionLayer())
+    for path, value in edits:
+        assert stage.GetAttributeAtPath(path).Set(value), path
+    return stage
+
+
+def _frames(stage, time):
+    import rigexec
+
+    rig = rigexec.Rig(stage, RIG)
+    rig.compile()
+    pose = rig.evaluate(time)
+    assert pose.valid, list(pose.diagnostics)
+    frames = {}
+    for joint in JOINTS:
+        path = "%s/Joints/%s" % (RIG, joint)
+        frames[path] = list(pose.joint_frame(path).to_matrix4())
+    for control in CONTROLS:
+        path = "%s/%s" % (RIG, control)
+        frames[path] = list(pose.control_frame(path).to_matrix4())
+    for path in pose.provider_paths():
+        frames[path] = list(pose.provider_xform(path))
+    assert len(frames) == len(JOINTS) + len(CONTROLS) + 4, sorted(frames)
+    return frames
+
+
+def _check_guide_parity():
+    from pxr import Usd
+
+    registry = Usd.SchemaRegistry()
+    control = registry.FindConcretePrimDefinition("RigExecControl")
+    widget = registry.FindConcretePrimDefinition("RigExecWidget")
+    assert control and widget
+    assert "RigExecWidgetAPI" in widget.GetAppliedAPISchemas()
+    names = [n for n in control.GetPropertyNames() if n.startswith("guide:")]
+    assert len(names) > 10, names
+    for name in names:
+        if control.GetRelationshipDefinition(name):
+            assert widget.GetRelationshipDefinition(name), name
+            continue
+        theirs = control.GetAttributeDefinition(name)
+        ours = widget.GetAttributeDefinition(name)
+        assert ours, "RigExecWidget has no %s" % name
+        for read in ("GetTypeName", "GetFallbackValue", "GetVariability"):
+            expected = getattr(theirs, read)()
+            assert getattr(ours, read)() == expected, (name, read)
+        tokens = theirs.GetMetadata("allowedTokens")
+        assert ours.GetMetadata("allowedTokens") == tokens, name
+
+
+def _owner(prim):
+    while prim and prim.GetTypeName() != "RigExecControl":
+        prim = prim.GetParent()
+    return prim
+
+
+def _check_targets(stage):
+    errors = [str(error) for error in stage.GetCompositionErrors()]
+    assert not errors, errors
+    found = {}
+    for prim in stage.Traverse():
+        if not prim.HasAPI("RigExecWidgetAPI"):
+            continue
+        found[prim.GetName()] = prim
+        owner = _owner(prim)
+        assert owner, prim.GetPath()
+        drives = prim.GetRelationship("rigExec:widget:drives").GetTargets()
+        assert drives, prim.GetPath()
+        for target in drives:
+            attribute = stage.GetAttributeAtPath(target)
+            assert attribute and attribute.IsDefined(), target
+            assert target.name.startswith("avars:"), target
+            assert target.GetPrimPath() == owner.GetPath(), target
+        calls = prim.GetRelationship("rigExec:widget:callbacks").GetTargets()
+        assert calls, prim.GetPath()
+        for target in calls:
+            callback = stage.GetPrimAtPath(target)
+            assert callback.GetTypeName() == "RigExecWidgetCallback", target
+            assert callback.GetAttribute("rigExec:callback:ops").Get(), target
+        if prim.GetTypeName() != "RigExecWidget":
+            continue
+        sources = prim.GetRelationship("guide:source").GetTargets()
+        assert sources, prim.GetPath()
+        for target in sources:
+            source = stage.GetPrimAtPath(target)
+            assert source.GetTypeName() == "RigExecJoint", target
+    assert set(found) == WIDGETS | {"Ball"}, sorted(found)
+    return found
+
+
+def _check_drives_move_sources(widgets):
+    rest = _frames(_open(), 1001)
+    for name in sorted(WIDGETS):
+        prim = widgets[name]
+        drives = prim.GetRelationship("rigExec:widget:drives").GetTargets()
+        sources = prim.GetRelationship("guide:source").GetTargets()
+        for index, drive in enumerate(drives):
+            posed = _frames(_open([(drive, 25.0)]), 1001)
+            # A ring's avars share its one source; a curve has one of each.
+            source = str(sources[min(index, len(sources) - 1)])
+            assert posed[source] != rest[source], (name, drive, source)
+
+
+def _check_no_effect():
+    tail = RIG + "/Ball/Tail.avars:"
+    ball = RIG + "/Ball.avars:"
+    posed = [(tail + "curl2", 40.0), (tail + "sway1", -20.0)]
+    posed += [(ball + "ty", 1.5), (ball + "ry", 30.0)]
+    for edits in ((), posed):
+        for time in (1001, 1006, 1012, 1024):
+            with_widgets = _frames(_open(edits), time)
+            without = _frames(_open(edits, payloads=False), time)
+            assert with_widgets == without, time
+
+
+def main():
+    plugin_dir = sys.argv[1] if len(sys.argv) > 1 else None
+    _setup_environment()
+    import rigexec
+
+    rigexec.load_schema_plugin(plugin_dir)
+    _check_guide_parity()
+    widgets_stage = _open()
+    widgets = _check_targets(widgets_stage)
+    _check_drives_move_sources(widgets)
+    _check_no_effect()
+    print("OK: viewport widgets resolve and leave evaluation alone")
+
+
+if __name__ == "__main__":
+    main()
